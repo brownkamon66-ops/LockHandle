@@ -1,0 +1,9 @@
+{
+  "name": "LockHandle",
+  "short_name": "LockHandle",
+  "description": "Lock rare Roblox and Discord usernames before someone else does",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090813",
+  "theme_color": "#7c3aed"
+}
