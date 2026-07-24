@@ -4,6 +4,7 @@ import {
   text,
   primaryKey,
   index,
+  real,
 } from "drizzle-orm/sqlite-core";
 import type { AdapterAccountType } from "next-auth/adapters";
 
@@ -16,13 +17,36 @@ export const users = sqliteTable("users", {
   emailVerified: integer("emailVerified", { mode: "timestamp_ms" }),
   image: text("image"),
   passwordHash: text("password_hash"),
-  role: text("role", { enum: ["user", "admin"] })
+  role: text("role", { enum: ["user", "admin", "owner"] })
     .notNull()
     .default("user"),
   status: text("status", { enum: ["active", "suspended", "banned"] })
     .notNull()
     .default("active"),
   credits: integer("credits").notNull().default(1000),
+  /** Paid/base plan. Trials use trial_* fields and do not permanently set this. */
+  plan: text("plan", { enum: ["free", "starter", "pro", "enterprise"] })
+    .notNull()
+    .default("free"),
+  /** Set once when a Starter/Pro trial starts; kept after expiry to block restarts. */
+  trialPlan: text("trial_plan", { enum: ["starter", "pro"] }),
+  trialStartedAt: integer("trial_started_at", { mode: "timestamp_ms" }),
+  trialEndsAt: integer("trial_ends_at", { mode: "timestamp_ms" }),
+  /**
+   * Paid subscription state. Preview path only until Stripe is wired.
+   * Never used for twice-daily or other abusive charge schedules.
+   */
+  subscriptionStatus: text("subscription_status", {
+    enum: ["none", "preview_pending", "active", "canceled"],
+  })
+    .notNull()
+    .default("none"),
+  subscriptionBilling: text("subscription_billing", {
+    enum: ["monthly", "yearly"],
+  }),
+  subscriptionNextBillAt: integer("subscription_next_bill_at", {
+    mode: "timestamp_ms",
+  }),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -136,6 +160,89 @@ export const auditLogs = sqliteTable(
       .$defaultFn(() => new Date()),
   },
   (table) => [index("audit_logs_created_idx").on(table.createdAt)],
+);
+
+export const emailWhitelists = sqliteTable(
+  "email_whitelists",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    email: text("email").notNull().unique(),
+    role: text("role", { enum: ["admin", "owner"] }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    index("email_whitelists_role_idx").on(table.role),
+  ],
+);
+
+export const adminSignIns = sqliteTable(
+  "admin_sign_ins",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    email: text("email").notNull(),
+    role: text("role", { enum: ["admin", "owner"] }).notNull(),
+    signInAt: integer("sign_in_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    index("admin_sign_ins_user_idx").on(table.userId),
+    index("admin_sign_ins_created_idx").on(table.signInAt),
+  ],
+);
+
+export const authIpEvents = sqliteTable(
+  "auth_ip_events",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    email: text("email"),
+    event: text("event", {
+      enum: ["sign_in", "sign_up", "blocked"],
+    }).notNull(),
+    ip: text("ip").notNull(),
+    country: text("country"),
+    region: text("region"),
+    city: text("city"),
+    isp: text("isp"),
+    location: text("location"),
+    latitude: real("latitude"),
+    longitude: real("longitude"),
+    vpnDetected: integer("vpn_detected", { mode: "boolean" }).notNull().default(false),
+    vpnReason: text("vpn_reason"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    index("auth_ip_events_created_idx").on(table.createdAt),
+    index("auth_ip_events_ip_idx").on(table.ip),
+  ],
+);
+
+/** Durable free-tier public checker usage keyed by IP (+ optional fingerprint). */
+export const freeCheckerUsage = sqliteTable(
+  "free_checker_usage",
+  {
+    identityKey: text("identity_key").primaryKey(),
+    checkCount: integer("check_count").notNull().default(0),
+    firstCheckAt: integer("first_check_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    lastCheckAt: integer("last_check_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [index("free_checker_usage_last_idx").on(table.lastCheckAt)],
 );
 
 export type User = typeof users.$inferSelect;

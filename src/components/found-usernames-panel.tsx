@@ -18,6 +18,7 @@ type FoundUsernamesPanelProps = {
   onSearch: () => void;
   onPageChange: (page: number) => void;
   onUse: (entry: FoundUsername) => void;
+  onClaim?: (entry: FoundUsername) => void;
   onExportTxt: () => void;
   onExportCsv: () => void;
   onCopyAll: () => void;
@@ -33,6 +34,7 @@ export function FoundUsernamesPanel({
   onSearch,
   onPageChange,
   onUse,
+  onClaim,
   onExportTxt,
   onExportCsv,
   onCopyAll,
@@ -98,7 +100,7 @@ export function FoundUsernamesPanel({
         <button
           type="button"
           onClick={onSearch}
-          className="rounded-xl border border-rose-600/70 bg-gradient-to-r from-rose-700 to-rose-500 px-6 py-2 text-sm font-semibold text-white transition hover:from-rose-600 hover:to-rose-400"
+          className="rounded-xl border border-[var(--brand-purple)]/70 bg-gradient-to-r from-[var(--brand-purple-deep)] to-[var(--brand-purple)] px-6 py-2 text-sm font-semibold text-white transition hover:from-[var(--brand-violet)] hover:to-[var(--brand-purple-bright)]"
         >
           Search
         </button>
@@ -136,13 +138,24 @@ export function FoundUsernamesPanel({
                   </td>
                   <td className="px-4 py-3 text-violet-200/75">{entry.foundAt}</td>
                   <td className="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => onUse(entry)}
-                      className="rounded border border-fuchsia-400/50 px-2 py-1 text-xs font-semibold text-fuchsia-200 transition hover:border-fuchsia-300"
-                    >
-                      Use
-                    </button>
+                    <div className="flex justify-end gap-2">
+                      {onClaim && entry.platform === "roblox" ? (
+                        <button
+                          type="button"
+                          onClick={() => onClaim(entry)}
+                          className="rounded border border-emerald-400/60 bg-emerald-500/10 px-2 py-1 text-xs font-semibold text-emerald-200 transition hover:border-emerald-300"
+                        >
+                          Claim
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => onUse(entry)}
+                        className="rounded border border-fuchsia-400/50 px-2 py-1 text-xs font-semibold text-fuchsia-200 transition hover:border-fuchsia-300"
+                      >
+                        Use
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))

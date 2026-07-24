@@ -1,3 +1,6 @@
+import { checkDiscordUsernameAvailability } from "@/lib/discord-username";
+import { checkRobloxUsernameAvailability } from "@/lib/roblox-username";
+
 export type CheckerStatus = "available" | "taken";
 export type CheckerPlatform = "roblox" | "discord";
 
@@ -69,17 +72,18 @@ export async function runCheckerLookup(
   const username = normalizeUsername(rawUsername);
   validateUsername(username, platform);
 
-  const hashSeed = `${platform}:${username}`;
-  const hash = [...hashSeed].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-  const latencyMs = 140 + (hash % 380);
+  const startedAt = Date.now();
 
-  await new Promise((resolve) => setTimeout(resolve, latencyMs));
+  const status: CheckerStatus =
+    platform === "discord"
+      ? await checkDiscordUsernameAvailability(username)
+      : await checkRobloxUsernameAvailability(username);
 
   return {
     username,
     platform,
-    status: hash % 5 === 0 ? "available" : "taken",
-    latencyMs,
+    status,
+    latencyMs: Date.now() - startedAt,
     checkedAt: new Date().toISOString(),
   };
 }

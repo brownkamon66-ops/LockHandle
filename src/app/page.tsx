@@ -1,7 +1,10 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { LiveCheckerDemo } from "@/components/live-checker-demo";
+import { SiteFooter } from "@/components/site-footer";
 
 type PublicStats = {
   assetsProcessed: number;
@@ -18,34 +21,32 @@ type PublicStats = {
 const FALLBACK_FEED = [
   { username: "blazekor", status: "available", latencyMs: 12, platform: "roblox" },
   { username: "voidlynx", status: "taken", latencyMs: 11, platform: "roblox" },
-  { username: "krtek9x", status: "available", latencyMs: 13, platform: "discord" },
+  { username: "krtek9x", status: "available", latencyMs: 13, platform: "roblox" },
   { username: "nightora", status: "taken", latencyMs: 10, platform: "roblox" },
-  { username: "aetherq", status: "available", latencyMs: 12, platform: "discord" },
+  { username: "aetherq", status: "available", latencyMs: 12, platform: "roblox" },
 ];
 
-const REVIEWS = [
+const FAQS = [
   {
-    name: "Maya R.",
-    role: "Roblox creator",
-    quote:
-      "I locked three clean names in one night. LockHandle is the only checker that feels built for speed.",
+    q: "Do I need my Roblox password?",
+    a: "No. LockHandle only checks whether a name is available on the public side. We never ask for your password or session token, and you should never give one to a tool like this.",
   },
   {
-    name: "Jordan K.",
-    role: "Discord community lead",
-    quote:
-      "The live feed and worker panel make it obvious you're in the right place. Setup took under a minute.",
+    q: "How does the checking actually work?",
+    a: "You pick a pattern — a single name, a keyword with random filler, a barcode, or a fixed letter count. LockHandle runs a batch of Roblox checks and shows you what's open as it goes.",
   },
   {
-    name: "Alex P.",
-    role: "Username hunter",
-    quote:
-      "Barcode + custom word modes are insane. I stopped bouncing between random tools after switching here.",
+    q: "What happens when I find a name?",
+    a: "It shows up in your found list. You can copy it, save it for later, or export the whole list as TXT or CSV. Grabbing the name itself still happens on Roblox.",
+  },
+  {
+    q: "Is this affiliated with Roblox?",
+    a: "No, it's an independent tool. We're not connected to Roblox.",
   },
 ];
 
 function formatCount(value: number) {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
   return value.toLocaleString();
 }
 
@@ -82,234 +83,201 @@ export default function LandingPage() {
   const feed = stats.recent.length ? stats.recent : FALLBACK_FEED;
 
   return (
-    <div className="min-h-screen bg-[#090813] text-slate-100">
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_top,#3b1d5c_0%,transparent_45%),radial-gradient(circle_at_80%_20%,rgba(244,63,94,0.18),transparent_30%)]" />
-
-      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-5 lg:px-6">
-        <Link href="/" className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-violet-600 to-rose-500 text-sm font-bold">
-            LH
-          </span>
-          <span className="text-lg font-semibold tracking-tight">
-            Lock<span className="text-rose-400">Handle</span>
-          </span>
-        </Link>
-
-        <nav className="hidden items-center gap-1 rounded-full border border-violet-800/50 bg-[#120e22]/80 px-2 py-1 text-sm md:flex">
-          <a href="#home" className="rounded-full bg-[#1d1633] px-3 py-1.5 text-violet-100">
-            Home
-          </a>
-          <a href="#features" className="rounded-full px-3 py-1.5 text-violet-300/80 hover:text-violet-100">
-            Features
-          </a>
-          <a href="#pricing" className="rounded-full px-3 py-1.5 text-violet-300/80 hover:text-violet-100">
-            Pricing
-          </a>
-          <a href="#reviews" className="rounded-full px-3 py-1.5 text-violet-300/80 hover:text-violet-100">
-            Reviews
-          </a>
-        </nav>
-
-        <div className="flex items-center gap-3 text-sm">
-          <Link href="/login" className="hidden text-violet-200/80 transition hover:text-white sm:inline">
-            Sign In
+    <div className="min-h-screen bg-[var(--brand-bg)] text-[var(--foreground)]">
+      <header className="absolute inset-x-0 top-0 z-30 border-b border-white/5 bg-black/25 backdrop-blur-md">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-5 py-4 lg:px-6">
+          <Link href="/" className="flex items-center gap-2.5">
+            <Image
+              src="/lockhandle-logo.png"
+              alt="LockHandle"
+              width={36}
+              height={36}
+              priority
+              className="h-9 w-9 rounded-lg object-cover"
+            />
+            <span className="text-lg font-semibold tracking-tight text-white">LockHandle</span>
           </Link>
-          <Link
-            href="/signup"
-            className="rounded-xl bg-gradient-to-r from-violet-600 to-rose-500 px-4 py-2 font-semibold text-white shadow-[0_0_24px_rgba(244,63,94,0.25)] transition hover:from-violet-500 hover:to-rose-400"
-          >
-            Get Started
-          </Link>
+
+          <nav className="hidden max-w-full items-center gap-6 overflow-x-auto text-sm text-[var(--brand-lavender)]/80 md:flex lg:gap-8">
+            <a href="#how" className="whitespace-nowrap hover:text-white">How it works</a>
+            <Link href="/free-checker" className="whitespace-nowrap hover:text-white">Checker</Link>
+            <Link href="/live-drops" className="whitespace-nowrap hover:text-white">Live drops</Link>
+            <Link href="/features" className="whitespace-nowrap hover:text-white">Features</Link>
+            <Link href="/pricing" className="whitespace-nowrap hover:text-white">Pricing</Link>
+            <Link href="/guides" className="whitespace-nowrap hover:text-white">Guides</Link>
+          </nav>
+
+          <div className="flex items-center gap-4 text-sm">
+            <Link href="/login" className="text-[var(--brand-lavender)]/80 hover:text-white">
+              Sign in
+            </Link>
+            <Link
+              href="/signup"
+              className="rounded-lg bg-[var(--brand-purple)] px-4 py-2 font-medium text-white transition hover:bg-[var(--brand-purple-bright)]"
+            >
+              Sign up
+            </Link>
+          </div>
         </div>
       </header>
 
-      <main className="relative z-10">
-        <section id="home" className="mx-auto flex w-full max-w-5xl flex-col items-center px-4 pb-10 pt-10 text-center lg:pt-16">
-          <div className="inline-flex items-center gap-2 rounded-full border border-rose-500/30 bg-rose-500/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-rose-300">
-            Sub-12ms response engine
+      <main>
+        <section className="lh-hero" aria-label="LockHandle">
+          <Image
+            src="/brand/lockhandle-hero.png"
+            alt="LockHandle"
+            fill
+            priority
+            sizes="100vw"
+            className="lh-hero__media"
+          />
+          <div className="lh-hero__scrim" aria-hidden="true" />
+
+          <div className="lh-hero__content relative z-10 mx-auto flex min-h-[100svh] w-full max-w-6xl flex-col justify-end px-5 pb-14 pt-28 sm:pb-20 lg:px-6">
+            <h1 className="max-w-xl text-3xl font-semibold leading-[1.1] tracking-tight text-white sm:text-4xl lg:text-5xl">
+              Grab the username before someone else does.
+            </h1>
+            <p className="mt-4 max-w-lg text-base leading-relaxed text-[var(--brand-lavender)]/85 sm:text-lg">
+              LockHandle checks Roblox usernames for you and tells you what&apos;s still open.
+            </p>
+            <div className="mt-8 flex flex-wrap items-center gap-4">
+              <Link
+                href="/signup"
+                className="lh-hero__cta-primary rounded-lg bg-[var(--brand-purple)] px-6 py-3 font-medium text-white hover:bg-[var(--brand-purple-bright)]"
+              >
+                Get started
+              </Link>
+              <a
+                href="#how"
+                className="rounded-lg border border-white/20 bg-black/30 px-6 py-3 font-medium text-white/95 backdrop-blur-sm transition hover:border-[var(--brand-glow)]/50 hover:bg-black/45"
+              >
+                See how it works
+              </a>
+            </div>
           </div>
-
-          <h1 className="mt-6 max-w-4xl text-4xl font-semibold tracking-tight text-white sm:text-5xl lg:text-6xl">
-            Lock rare usernames
-            <span className="mt-2 block bg-gradient-to-r from-fuchsia-300 to-rose-400 bg-clip-text text-transparent">
-              before anyone else
-            </span>
-          </h1>
-
-          <p className="mt-5 max-w-2xl text-base text-violet-200/75 sm:text-lg">
-            You&apos;re in the best place to find and lock Roblox and Discord handles.
-            Single check, custom word, barcode, and letter modes with live AI workers.
-          </p>
-
-          <p className="mt-3 text-xs text-violet-300/50">
-            Independent tool — not affiliated with Roblox or Discord.
-          </p>
-
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              href="/signup"
-              className="rounded-xl bg-gradient-to-r from-violet-600 to-rose-500 px-6 py-3 text-sm font-semibold text-white shadow-[0_0_30px_rgba(124,58,237,0.35)]"
-            >
-              Start locking names
-            </Link>
-            <Link
-              href="/login"
-              className="rounded-xl border border-violet-700/60 bg-[#141024]/80 px-6 py-3 text-sm font-semibold text-violet-100 hover:border-violet-500"
-            >
-              Sign in
-            </Link>
-          </div>
-
-          <p className="mt-6 text-sm font-medium text-rose-300">
-            {stats.avgResponseMs.toFixed(1)}ms avg response
-          </p>
         </section>
 
-        <section className="mx-auto grid w-full max-w-6xl gap-3 px-4 pb-16 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-violet-800/50 bg-[#100d1d]/90 p-5">
-            <p className="text-xs uppercase tracking-[0.18em] text-violet-300/55">Assets Processed</p>
-            <p className="mt-3 text-3xl font-semibold text-white">
-              {formatCount(stats.assetsProcessed)}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-violet-800/50 bg-[#100d1d]/90 p-5">
-            <p className="text-xs uppercase tracking-[0.18em] text-violet-300/55">Avg Response</p>
-            <p className="mt-3 text-3xl font-semibold text-white">
-              {stats.avgResponseMs.toFixed(1)} ms
-            </p>
-          </div>
-          <div className="rounded-2xl border border-violet-800/50 bg-[#100d1d]/90 p-5">
-            <p className="text-xs uppercase tracking-[0.18em] text-violet-300/55">Active Users</p>
-            <p className="mt-3 text-3xl font-semibold text-white">
-              {formatCount(stats.activeUsers)}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-violet-800/50 bg-[#100d1d]/90 p-5 sm:col-span-2 lg:col-span-1">
-            <div className="mb-3 flex items-center justify-between">
-              <p className="text-xs uppercase tracking-[0.18em] text-violet-300/55">
-                Live Activity Feed
+        <section className="border-t border-white/10 bg-[var(--brand-surface)] py-16">
+          <div className="mx-auto grid w-full max-w-6xl gap-10 px-5 lg:grid-cols-[1.05fr_0.95fr] lg:px-6">
+            <div>
+              <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">Live on the wire</h2>
+              <p className="mt-3 max-w-lg text-violet-200/70">
+                Independent tool. No password or login token needed. Search one name, or let it run
+                through hundreds of variations while you do something else.
               </p>
-              <span className="text-[10px] font-semibold uppercase tracking-wide text-emerald-300">
-                • Live
-              </span>
             </div>
-            <div className="space-y-2">
-              {feed.slice(0, 4).map((item) => (
-                <div
-                  key={`${item.platform}-${item.username}-${item.latencyMs}`}
-                  className="flex items-center justify-between gap-2 text-sm"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
+
+            <div className="rounded-2xl border border-[var(--brand-border)] bg-[var(--brand-surface-2)] p-5 sm:p-6">
+              <div className="flex items-center justify-between text-sm text-violet-300/70">
+                <span>Live activity</span>
+                <span className="flex items-center gap-2 text-emerald-300">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                  running
+                </span>
+              </div>
+
+              <div className="mt-5 grid grid-cols-3 gap-4 border-y border-white/10 py-5">
+                <div>
+                  <p className="text-2xl font-semibold">{stats.avgResponseMs.toFixed(0)}ms</p>
+                  <p className="mt-1 text-xs text-violet-300/60">avg check</p>
+                </div>
+                <div>
+                  <p className="text-2xl font-semibold">{formatCount(stats.activeUsers)}</p>
+                  <p className="mt-1 text-xs text-violet-300/60">people online</p>
+                </div>
+                <div>
+                  <p className="text-2xl font-semibold">{formatCount(stats.assetsProcessed)}</p>
+                  <p className="mt-1 text-xs text-violet-300/60">names checked</p>
+                </div>
+              </div>
+
+              <div className="mt-5 space-y-1">
+                {feed.slice(0, 5).map((item, index) => (
+                  <div
+                    key={`${item.platform}-${item.username}-${item.latencyMs}-${index}`}
+                    className="flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-sm odd:bg-white/[0.03]"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="font-mono text-violet-100">{item.username}</span>
+                      <span className="text-xs capitalize text-violet-300/50">{item.platform}</span>
+                    </div>
                     <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                      className={
                         item.status === "available"
-                          ? "bg-emerald-500/15 text-emerald-300"
-                          : "bg-violet-500/15 text-violet-300"
-                      }`}
+                          ? "text-sm text-emerald-300"
+                          : "text-sm text-violet-300/50"
+                      }
                     >
                       {item.status}
                     </span>
-                    <span className="truncate font-mono text-violet-100">{item.username}</span>
                   </div>
-                  <span className="shrink-0 text-xs text-violet-300/55">{item.latencyMs}ms</span>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
         </section>
 
-        <section id="features" className="border-t border-violet-900/40 bg-[#0b0916]/70 py-16">
-          <div className="mx-auto w-full max-w-6xl px-4">
-            <p className="text-xs uppercase tracking-[0.22em] text-rose-300/80">Why LockHandle</p>
-            <h2 className="mt-3 text-3xl font-semibold text-white">
-              Built for hunters who want the name first
-            </h2>
+        <section id="how" className="border-t border-white/10 bg-[var(--brand-surface-2)] py-20">
+          <div className="mx-auto w-full max-w-6xl px-5 lg:px-6">
+            <h2 className="text-3xl font-semibold tracking-tight">How it works</h2>
             <p className="mt-3 max-w-2xl text-violet-200/70">
-              Everything you need to scan faster, stay organized, and lock handles with confidence.
+              You pick a name or a pattern, and LockHandle runs the checks. Here&apos;s the
+              same thing you&apos;d see inside — running live below with sample usernames.
             </p>
 
-            <div className="mt-10 grid gap-4 md:grid-cols-3">
-              {[
-                {
-                  title: "10 AI workers",
-                  body: "Parallel checks so you cover more variants in less time.",
-                },
-                {
-                  title: "Roblox + Discord",
-                  body: "One engine for both platforms with single, custom, barcode, and letter modes.",
-                },
-                {
-                  title: "Found list + export",
-                  body: "Save available hits, search them later, and export TXT or CSV.",
-                },
-              ].map((feature) => (
-                <div
-                  key={feature.title}
-                  className="rounded-2xl border border-violet-800/50 bg-[#120e22]/80 p-5"
-                >
-                  <h3 className="text-lg font-semibold text-violet-50">{feature.title}</h3>
-                  <p className="mt-2 text-sm text-violet-200/70">{feature.body}</p>
+            <div className="mt-12 grid items-start gap-12 lg:grid-cols-2">
+              <div className="grid gap-x-10 gap-y-8 sm:grid-cols-2">
+                <div>
+                  <h3 className="text-lg font-semibold">Check any name, fast</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-violet-200/65">
+                    Type a Roblox username and get an answer right away. Most
+                    checks come back in around a tenth of a second.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold">Scan in bulk</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-violet-200/65">
+                    Single, custom keyword, barcode, and 3–6 letter modes. Set it running
+                    and let the workers churn through variations for you.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold">Keep what you find</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-violet-200/65">
+                    Available names collect in one list. Save the good ones, copy them, or
+                    export everything as TXT or CSV.
+                  </p>
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold">Watch it live</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-violet-200/65">
+                    A running log shows every check as it happens, so you always know what
+                    the engine is doing and how it&apos;s going.
+                  </p>
+                </div>
+              </div>
+
+              <LiveCheckerDemo />
+            </div>
+          </div>
+        </section>
+
+        <section id="faq" className="border-t border-white/10 bg-[var(--brand-bg)] py-20">
+          <div className="mx-auto w-full max-w-3xl px-5 lg:px-6">
+            <h2 className="text-3xl font-semibold tracking-tight">Questions people ask</h2>
+            <div className="mt-8 divide-y divide-white/10">
+              {FAQS.map((item) => (
+                <div key={item.q} className="py-6">
+                  <h3 className="font-medium text-violet-50">{item.q}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-violet-200/65">{item.a}</p>
                 </div>
               ))}
-            </div>
-          </div>
-        </section>
-
-        <section id="reviews" className="py-16">
-          <div className="mx-auto w-full max-w-6xl px-4">
-            <p className="text-xs uppercase tracking-[0.22em] text-rose-300/80">Reviews</p>
-            <h2 className="mt-3 text-3xl font-semibold text-white">
-              People who switched say this is the spot
-            </h2>
-            <div className="mt-10 grid gap-4 md:grid-cols-3">
-              {REVIEWS.map((review) => (
-                <figure
-                  key={review.name}
-                  className="rounded-2xl border border-violet-800/50 bg-[#100d1d]/90 p-5"
-                >
-                  <blockquote className="text-sm leading-relaxed text-violet-100/90">
-                    “{review.quote}”
-                  </blockquote>
-                  <figcaption className="mt-4">
-                    <p className="font-semibold text-violet-50">{review.name}</p>
-                    <p className="text-xs text-violet-300/60">{review.role}</p>
-                  </figcaption>
-                </figure>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section id="pricing" className="border-t border-violet-900/40 py-16">
-          <div className="mx-auto flex w-full max-w-4xl flex-col items-center px-4 text-center">
-            <p className="text-xs uppercase tracking-[0.22em] text-rose-300/80">Get started</p>
-            <h2 className="mt-3 text-3xl font-semibold text-white">
-              Ready to lock your next handle?
-            </h2>
-            <p className="mt-3 max-w-xl text-violet-200/70">
-              Create a free account, get starter credits, and open the engine in seconds.
-            </p>
-            <div className="mt-8 flex flex-wrap justify-center gap-3">
-              <Link
-                href="/signup"
-                className="rounded-xl bg-gradient-to-r from-violet-600 to-rose-500 px-6 py-3 text-sm font-semibold text-white"
-              >
-                Create account
-              </Link>
-              <Link
-                href="/login"
-                className="rounded-xl border border-violet-700/60 px-6 py-3 text-sm font-semibold text-violet-100"
-              >
-                Sign in to dashboard
-              </Link>
             </div>
           </div>
         </section>
       </main>
 
-      <footer className="relative z-10 border-t border-violet-900/40 py-8 text-center text-xs text-violet-300/50">
-        © {new Date().getFullYear()} LockHandle. Independent username tooling.
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

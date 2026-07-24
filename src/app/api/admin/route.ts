@@ -138,6 +138,59 @@ export async function PATCH(request: NextRequest) {
   }
 }
 
+export async function DELETE(request: NextRequest) {
+  const actor = await requireAdmin();
+  if (!actor) {
+    return NextResponse.json({ error: "Admin access required." }, { status: 403 });
+  }
+
+  try {
+    const body = (await request.json()) as { userId?: unknown };
+    const userId = typeof body.userId === "string" ? body.userId : "";
+    if (!userId) {
+      return NextResponse.json({ error: "userId is required." }, { status: 400 });
+    }
+
+    const existing = db.select().from(users).where(eq(users.id, userId)).get();
+    if (!existing) {
+      return NextResponse.json({ error: "User not found." }, { status: 404 });
+    }
+    if (actor.id === existing.id) {
+      return NextResponse.json(
+        { error: "You cannot delete your own account from the admin panel." },
+        { status: 403 },
+      );
+    }
+    if (existing.role === "owner") {
+      return NextResponse.json({ error: "Owner accounts cannot be deleted." }, { status: 403 });
+    }
+    if (actor.role !== "owner" && existing.role === "admin") {
+      return NextResponse.json(
+        { error: "Only the owner can delete an admin account." },
+        { status: 403 },
+      );
+    }
+
+    writeAuditLog({
+      actorId: actor.id,
+      action: "admin.user_delete",
+      targetUserId: existing.id,
+      meta: {
+        deletedUserId: existing.id,
+        email: existing.email,
+        name: existing.name,
+        role: existing.role,
+        status: existing.status,
+      },
+    });
+
+    db.delete(users).where(eq(users.id, existing.id)).run();
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json({ error: "Could not delete user." }, { status: 500 });
+  }
+}
+
 export async function POST(request: NextRequest) {
   // list/search users
   const actor = await requireAdmin();

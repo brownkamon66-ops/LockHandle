@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getPanelAccessKey } from "@/lib/panel-auth";
+import {
+  getPanelAccessKey,
+  getPanelSessionToken,
+  isValidPanelPassword,
+} from "@/lib/panel-auth";
 
 export async function POST(request: NextRequest) {
   const accessKey = getPanelAccessKey();
@@ -12,15 +16,16 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = (await request.json()) as { password?: unknown };
-    const password = typeof body.password === "string" ? body.password.trim() : "";
+    const password = typeof body.password === "string" ? body.password : "";
 
-    if (!password || password !== accessKey) {
+    if (!isValidPanelPassword(password)) {
       return NextResponse.json({ error: "Invalid password." }, { status: 401 });
     }
 
+    const sessionToken = getPanelSessionToken();
     const response = NextResponse.json({ ok: true, role: "admin" });
     const isHttps = request.nextUrl.protocol === "https:";
-    response.cookies.set("panel-access", password, {
+    response.cookies.set("panel-access", sessionToken, {
       httpOnly: true,
       sameSite: "lax",
       secure: isHttps,

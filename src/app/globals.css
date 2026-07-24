@@ -1,13 +1,39 @@
 @import "tailwindcss";
 
+/* LockHandle brand — extracted from public/brand/lockhandle-hero.png */
 :root {
-  --background: #090813;
-  --foreground: #f2f3f5;
+  --background: #050308;
+  --foreground: #f5f0ff;
+
+  --brand-black: #000000;
+  --brand-bg: #050308;
+  --brand-surface: #0c0814;
+  --brand-surface-2: #140c22;
+  --brand-surface-3: #1a102c;
+
+  --brand-purple: #9b30ff;
+  --brand-purple-bright: #b44dff;
+  --brand-purple-deep: #5b1aab;
+  --brand-violet: #7c3aed;
+  --brand-indigo: #2e1065;
+  --brand-glow: #c084fc;
+  --brand-lavender: #e9d5ff;
+  --brand-muted: #a78bfa;
+  --brand-border: rgba(155, 48, 255, 0.28);
+  --brand-glow-soft: rgba(155, 48, 255, 0.35);
+  --brand-scrim: rgba(0, 0, 0, 0.72);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-brand: var(--brand-purple);
+  --color-brand-bright: var(--brand-purple-bright);
+  --color-brand-deep: var(--brand-purple-deep);
+  --color-brand-glow: var(--brand-glow);
+  --color-brand-lavender: var(--brand-lavender);
+  --color-brand-surface: var(--brand-surface);
+  --color-brand-surface-2: var(--brand-surface-2);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -20,5 +46,151 @@ body {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #6b3fa0 #100d1f;
+  scrollbar-color: #7c3aed #0c0814;
+}
+
+/* Home hero — brand art plane */
+.lh-hero {
+  position: relative;
+  isolation: isolate;
+  min-height: 100svh;
+  overflow: hidden;
+  background: var(--brand-black);
+}
+
+.lh-hero__media {
+  object-fit: cover;
+  object-position: center 42%;
+  animation: lh-hero-breathe 14s ease-in-out infinite alternate;
+}
+
+.lh-hero__scrim {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.15) 38%, rgba(0, 0, 0, 0.55) 68%, rgba(5, 3, 8, 0.96) 100%),
+    radial-gradient(ellipse 70% 55% at 50% 45%, transparent 20%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+.lh-hero__content {
+  animation: lh-hero-rise 0.9s ease-out both;
+}
+
+.lh-hero__cta-primary {
+  box-shadow: 0 0 28px rgba(155, 48, 255, 0.45);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.lh-hero__cta-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0 36px rgba(180, 77, 255, 0.55);
+}
+
+@keyframes lh-hero-breathe {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.04);
+  }
+}
+
+@keyframes lh-hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Checkout — atmosphere + entrance motion */
+.checkout-shell {
+  background:
+    radial-gradient(ellipse 90% 70% at 12% -10%, rgba(155, 48, 255, 0.28), transparent 55%),
+    radial-gradient(ellipse 70% 55% at 92% 18%, rgba(91, 26, 171, 0.22), transparent 50%),
+    linear-gradient(165deg, #140c22 0%, #0c0814 48%, #050308 100%);
+}
+
+.checkout-glow {
+  pointer-events: none;
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(72px);
+  opacity: 0.55;
+  animation: checkout-drift 18s ease-in-out infinite alternate;
+}
+
+.checkout-glow--a {
+  top: -8%;
+  left: -6%;
+  width: min(52vw, 420px);
+  height: min(52vw, 420px);
+  background: rgba(155, 48, 255, 0.38);
+}
+
+.checkout-glow--b {
+  right: -8%;
+  bottom: 8%;
+  width: min(44vw, 360px);
+  height: min(44vw, 360px);
+  background: rgba(91, 26, 171, 0.32);
+  animation-delay: -7s;
+  animation-duration: 22s;
+}
+
+.checkout-grain {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  opacity: 0.045;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+
+.checkout-rise {
+  animation: checkout-rise 0.7s ease-out both;
+}
+
+.checkout-rise-delay {
+  animation: checkout-rise 0.85s ease-out 0.12s both;
+}
+
+.checkout-panel {
+  animation: checkout-rise 0.8s ease-out 0.06s both;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+}
+
+@keyframes checkout-drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(18px, 22px, 0) scale(1.06);
+  }
+}
+
+@keyframes checkout-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lh-hero__media,
+  .lh-hero__content,
+  .checkout-glow,
+  .checkout-rise,
+  .checkout-rise-delay,
+  .checkout-panel {
+    animation: none;
+  }
 }

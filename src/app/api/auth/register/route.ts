@@ -4,12 +4,43 @@ import { db } from "@/db";
 import { bootstrapDatabase } from "@/db/bootstrap";
 import { users } from "@/db/schema";
 import { writeAuditLog } from "@/lib/audit";
+import { recordAuthIpEvent } from "@/lib/auth-ip";
+import { resolveClientIp } from "@/lib/ip";
 import { hashPassword } from "@/lib/password";
 
 bootstrapDatabase();
 
 export async function POST(request: NextRequest) {
   try {
+    const ipDetails = await resolveClientIp(request.headers);
+    if (ipDetails.vpnDetected) {
+      recordAuthIpEvent({
+        event: "blocked",
+        details: ipDetails,
+      });
+      writeAuditLog({
+        actorId: null,
+        action: "auth.sign_up_blocked",
+        targetUserId: null,
+        meta: {
+          ip: ipDetails.ip,
+          location: ipDetails.location,
+          country: ipDetails.country,
+          region: ipDetails.region,
+          city: ipDetails.city,
+          vpnDetected: true,
+          vpnReason: ipDetails.vpnReason,
+        },
+      });
+      return NextResponse.json(
+        {
+          error:
+            "VPNs and proxies are not allowed. Turn off your VPN and try again.",
+        },
+        { status: 403 },
+      );
+    }
+
     const body = (await request.json()) as {
       email?: unknown;
       password?: unknown;
@@ -55,16 +86,32 @@ export async function POST(request: NextRequest) {
         passwordHash,
         role,
         status: "active",
+        plan: "free",
         credits: Number.isFinite(startingCredits) ? startingCredits : 1000,
       })
       .returning()
       .get();
 
+    recordAuthIpEvent({
+      userId: created.id,
+      email,
+      event: "sign_up",
+      details: ipDetails,
+    });
+
     writeAuditLog({
       actorId: created.id,
       action: "auth.sign_up",
       targetUserId: created.id,
-      meta: { email, role },
+      meta: {
+        email,
+        role,
+        ip: ipDetails.ip,
+        location: ipDetails.location,
+        country: ipDetails.country,
+        region: ipDetails.region,
+        city: ipDetails.city,
+      },
     });
 
     return NextResponse.json({

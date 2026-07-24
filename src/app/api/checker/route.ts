@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
 import { auth } from "@/auth";
@@ -7,7 +6,11 @@ import { bootstrapDatabase } from "@/db/bootstrap";
 import { foundUsernames, usageEvents, users } from "@/db/schema";
 import { runCheckerLookup } from "@/lib/checker";
 import type { CheckerPlatform } from "@/lib/checker";
+import { requestHasValidCheckerApiKey } from "@/lib/checker-api-key";
+import { DiscordRateLimitError } from "@/lib/discord-username";
 import { hasPanelSession, isPanelAccessConfigured } from "@/lib/panel-auth";
+import { getEffectivePlan } from "@/lib/plans";
+import { RobloxRateLimitError } from "@/lib/roblox-username";
 
 bootstrapDatabase();
 
@@ -23,7 +26,8 @@ const RATE_LIMIT_MAX_REQUESTS = Number(process.env.CHECKER_RATE_LIMIT_MAX ?? 120
 
 const SECURITY_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Checker-Api-Key",
+  "Access-Control-Allow-Headers":
+    "Content-Type, Authorization, X-Checker-Api-Key, X-Api-Key",
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
@@ -52,24 +56,6 @@ function getClientIp(request: NextRequest) {
   const realIp = request.headers.get("x-real-ip");
   const candidate = forwardedFor?.split(",")[0]?.trim() || realIp || "";
   return candidate.replace("::ffff:", "");
-}
-
-function getProvidedApiKey(request: NextRequest) {
-  const direct = request.headers.get("x-checker-api-key")?.trim();
-  if (direct) return direct;
-  const authHeader = request.headers.get("authorization") ?? "";
-  if (!authHeader.toLowerCase().startsWith("bearer ")) return "";
-  return authHeader.slice(7).trim();
-}
-
-function hasValidApiKey(request: NextRequest) {
-  const expected = process.env.CHECKER_API_KEY?.trim() ?? "";
-  const provided = getProvidedApiKey(request);
-  if (!expected || !provided) return false;
-  const expectedBuffer = Buffer.from(expected);
-  const providedBuffer = Buffer.from(provided);
-  if (expectedBuffer.length !== providedBuffer.length) return false;
-  return timingSafeEqual(expectedBuffer, providedBuffer);
 }
 
 function checkRateLimit(rateKey: string) {
@@ -143,6 +129,19 @@ function withRateLimitHeaders(
 }
 
 async function resolveActor(request: NextRequest) {
+  if (requestHasValidCheckerApiKey(request)) {
+    return {
+      userId: null as string | null,
+      role: "admin" as const,
+      status: "active" as const,
+      credits: 999999,
+      unlimited: true,
+      source: "api-key" as const,
+      plan: "enterprise" as const,
+      platforms: ["roblox", "discord"] as CheckerPlatform[],
+    };
+  }
+
   if (hasPanelSession(request)) {
     return {
       userId: null as string | null,
@@ -150,16 +149,9 @@ async function resolveActor(request: NextRequest) {
       status: "active" as const,
       credits: 999999,
       unlimited: true,
-    };
-  }
-
-  if (hasValidApiKey(request)) {
-    return {
-      userId: null as string | null,
-      role: "admin" as const,
-      status: "active" as const,
-      credits: 999999,
-      unlimited: true,
+      source: "panel" as const,
+      plan: "enterprise" as const,
+      platforms: ["roblox", "discord"] as CheckerPlatform[],
     };
   }
 
@@ -169,20 +161,32 @@ async function resolveActor(request: NextRequest) {
   const dbUser = db.select().from(users).where(eq(users.id, session.user.id)).get();
   if (!dbUser) return null;
 
+  const effective = getEffectivePlan(dbUser);
+
   return {
     userId: dbUser.id,
     role: dbUser.role,
     status: dbUser.status,
     credits: dbUser.credits,
-    unlimited: dbUser.role === "admin",
+    unlimited: dbUser.role === "admin" || dbUser.role === "owner",
+    source: "session" as const,
+    plan: effective.plan,
+    platforms: effective.entitlements.platforms,
   };
 }
 
-async function enforceLookupGuards(request: NextRequest) {
+async function enforceLookupGuards(
+  request: NextRequest,
+  platform?: CheckerPlatform | null,
+) {
   const actor = await resolveActor(request);
   if (!actor) {
     return {
-      error: createError(request, 401, "Sign in required to use the checker."),
+      error: createError(
+        request,
+        401,
+        "Sign in required, or provide a valid checker API key (Authorization: Bearer <key> or X-Checker-Api-Key).",
+      ),
     };
   }
 
@@ -198,7 +202,23 @@ async function enforceLookupGuards(request: NextRequest) {
     };
   }
 
-  const rateKey = actor.userId || getClientIp(request) || "unknown-client";
+  if (platform && !actor.platforms.includes(platform)) {
+    return {
+      error: createError(
+        request,
+        403,
+        platform === "discord"
+          ? "Discord checker requires an Enterprise plan. Your trial or current plan is Roblox-only."
+          : "This platform is not available on your current plan.",
+        { plan: actor.plan, allowedPlatforms: actor.platforms },
+      ),
+    };
+  }
+
+  const rateKey =
+    actor.source === "api-key"
+      ? `api-key:${getClientIp(request) || "unknown"}`
+      : actor.userId || getClientIp(request) || "unknown-client";
   const rateResult = checkRateLimit(rateKey);
   if (!rateResult.allowed) {
     return {
@@ -296,9 +316,11 @@ export async function GET(request: NextRequest) {
         message:
           "LockHandle checker API is online. Add ?username=<name> or send POST JSON to run a lookup.",
         security: {
+          auth:
+            "Use a signed-in LockHandle session, panel password, or checker API key (Authorization: Bearer <CHECKER_API_KEY> or X-Checker-Api-Key).",
           panelAccess: isPanelAccessConfigured()
-            ? "Sign in, use panel password, or CHECKER_API_KEY."
-            : "Sign in or use CHECKER_API_KEY.",
+            ? "Sign in, panel password, or API key."
+            : "Sign in with a LockHandle account or API key.",
           rateLimit: `${RATE_LIMIT_MAX_REQUESTS} requests per ${Math.round(
             RATE_LIMIT_WINDOW_MS / 1000,
           )}s window per client.`,
@@ -326,6 +348,16 @@ export async function GET(request: NextRequest) {
   const guard = await enforceLookupGuards(request);
   if (guard.error) return guard.error;
 
+  if (!guard.actor.platforms.includes(platform)) {
+    return createError(
+      request,
+      403,
+      platform === "discord"
+        ? "Discord checker requires an Enterprise plan (or active Enterprise entitlements)."
+        : "Your current plan cannot use this platform.",
+    );
+  }
+
   try {
     const result = await runCheckerLookup(username, platform);
     recordLookup({
@@ -338,8 +370,20 @@ export async function GET(request: NextRequest) {
     });
     return withRateLimitHeaders(request, NextResponse.json(result), guard.rateResult);
   } catch (error) {
+    if (
+      error instanceof DiscordRateLimitError ||
+      error instanceof RobloxRateLimitError
+    ) {
+      return createError(request, 429, error.message);
+    }
     const message = error instanceof Error ? error.message : "Failed to run checker lookup.";
-    return createError(request, 400, message);
+    const status =
+      message.includes("required") ||
+      message.includes("invalid") ||
+      message.includes("must")
+        ? 400
+        : 502;
+    return createError(request, status, message);
   }
 }
 
@@ -347,33 +391,59 @@ export async function POST(request: NextRequest) {
   const guard = await enforceLookupGuards(request);
   if (guard.error) return guard.error;
 
+  let body: { username?: unknown; platform?: unknown };
   try {
-    const body = (await request.json()) as { username?: unknown; platform?: unknown };
-    const username = parseUsername(body.username);
-    const platform = parsePlatform(body.platform);
+    body = (await request.json()) as { username?: unknown; platform?: unknown };
+  } catch {
+    return withRateLimitHeaders(
+      request,
+      NextResponse.json({ error: "Invalid request body." }, { status: 400 }),
+      guard.rateResult,
+    );
+  }
 
-    if (!username) {
-      return withRateLimitHeaders(
-        request,
-        NextResponse.json(
-          { error: "Body must include a non-empty username." },
-          { status: 400 },
-        ),
-        guard.rateResult,
-      );
-    }
+  const username = parseUsername(body.username);
+  const platform = parsePlatform(body.platform);
 
-    if (!platform) {
-      return withRateLimitHeaders(
-        request,
-        NextResponse.json(
-          { error: "Invalid platform. Supported values are 'roblox' and 'discord'." },
-          { status: 400 },
-        ),
-        guard.rateResult,
-      );
-    }
+  if (!username) {
+    return withRateLimitHeaders(
+      request,
+      NextResponse.json(
+        { error: "Body must include a non-empty username." },
+        { status: 400 },
+      ),
+      guard.rateResult,
+    );
+  }
 
+  if (!platform) {
+    return withRateLimitHeaders(
+      request,
+      NextResponse.json(
+        { error: "Invalid platform. Supported values are 'roblox' and 'discord'." },
+        { status: 400 },
+      ),
+      guard.rateResult,
+    );
+  }
+
+  if (!guard.actor.platforms.includes(platform)) {
+    return withRateLimitHeaders(
+      request,
+      NextResponse.json(
+        {
+          error:
+            platform === "discord"
+              ? "Discord checker requires an Enterprise plan (or active Enterprise entitlements)."
+              : "Your current plan cannot use this platform.",
+        },
+        { status: 403 },
+      ),
+      guard.rateResult,
+    );
+  }
+
+  try {
     const result = await runCheckerLookup(username, platform);
     recordLookup({
       userId: guard.actor.userId,
@@ -384,10 +454,28 @@ export async function POST(request: NextRequest) {
       unlimited: guard.actor.unlimited,
     });
     return withRateLimitHeaders(request, NextResponse.json(result), guard.rateResult);
-  } catch {
+  } catch (error) {
+    if (
+      error instanceof DiscordRateLimitError ||
+      error instanceof RobloxRateLimitError
+    ) {
+      return withRateLimitHeaders(
+        request,
+        NextResponse.json({ error: error.message }, { status: 429 }),
+        guard.rateResult,
+      );
+    }
+    const message =
+      error instanceof Error ? error.message : "Failed to run checker lookup.";
+    const status =
+      message.includes("required") ||
+      message.includes("invalid") ||
+      message.includes("must")
+        ? 400
+        : 502;
     return withRateLimitHeaders(
       request,
-      NextResponse.json({ error: "Invalid request body." }, { status: 400 }),
+      NextResponse.json({ error: message }, { status }),
       guard.rateResult,
     );
   }

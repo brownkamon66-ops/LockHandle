@@ -1,3 +1,3 @@
 @echo off
 cd /d "%~dp0"
-call scripts\start-panel.cmd
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\start-panel.ps1"

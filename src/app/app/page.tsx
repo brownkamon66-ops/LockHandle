@@ -1,15 +1,21 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { signOut, useSession } from "next-auth/react";
-import { DiscordEnginePanel } from "@/components/discord-engine-panel";
 import { FoundUsernamesPanel, type FoundUsername } from "@/components/found-usernames-panel";
-import { PanelSidebar, type PanelView } from "@/components/panel-sidebar";
+import { PanelSidebar, resolvePlanLabel, type PanelView } from "@/components/panel-sidebar";
 import type {
   CheckerLookupResult,
   CheckerPlatform,
   CheckerStatus,
 } from "@/lib/checker";
+import {
+  PLAN_ENTITLEMENTS,
+  TRIAL_DAYS,
+  formatTrialEndDate,
+  type PlanId,
+} from "@/lib/plans";
 
 type CheckRecord = {
   name: string;
@@ -31,7 +37,7 @@ type RoutingMode = "direct" | "proxy";
 type ScanMode = "single" | "custom" | "barcode" | "rescan";
 type KeywordPosition = "prefix" | "suffix";
 
-const AI_WORKER_COUNT = 10;
+const AI_WORKER_COUNT = 40;
 
 const STORAGE_KEY = "sniper-panel-saved";
 const FOUND_STORAGE_KEY = "sniper-panel-found";
@@ -155,6 +161,7 @@ async function checkWithApi(
 ): Promise<CheckerLookupResult> {
   const response = await fetch("/api/checker", {
     method: "POST",
+    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username: name, platform }),
   });
@@ -231,16 +238,19 @@ export default function Home() {
   const [totalLength, setTotalLength] = useState(7);
   const [running, setRunning] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [maxWorkers, setMaxWorkers] = useState(AI_WORKER_COUNT);
-  const [discordResultFilter, setDiscordResultFilter] = useState("");
-  const [discordTestStatus, setDiscordTestStatus] = useState("");
   const { data: session } = useSession();
+  const planWorkerCap = Math.min(
+    Math.max(session?.user?.maxWorkers ?? 1, 1),
+    AI_WORKER_COUNT,
+  );
+  const [maxWorkers, setMaxWorkers] = useState(planWorkerCap);
   const [activeView, setActiveView] = useState<PanelView>("overview");
   const [checkedCount, setCheckedCount] = useState(0);
   const [totalLatencyMs, setTotalLatencyMs] = useState(0);
   const [bandwidthBytes, setBandwidthBytes] = useState(0);
   const [proxyRequestsToday, setProxyRequestsToday] = useState(0);
   const [proxyList, setProxyList] = useState("");
+  const [showBuyCredits, setShowBuyCredits] = useState(false);
   const [history, setHistory] = useState<CheckRecord[]>([]);
   const [availableNames, setAvailableNames] = useState<FoundName[]>(() => {
     if (typeof window === "undefined") return [];
@@ -285,8 +295,24 @@ export default function Home() {
   const maxWorkersRef = useRef(AI_WORKER_COUNT);
 
   useEffect(() => {
-    maxWorkersRef.current = Math.min(Math.max(maxWorkers, 1), AI_WORKER_COUNT);
-  }, [maxWorkers]);
+    maxWorkersRef.current = Math.min(Math.max(maxWorkers, 1), planWorkerCap);
+  }, [maxWorkers, planWorkerCap]);
+
+  useEffect(() => {
+    setMaxWorkers((current) => Math.min(Math.max(current, 1), planWorkerCap));
+  }, [planWorkerCap]);
+
+  useEffect(() => {
+    const planId = (session?.user?.plan ?? "free") as PlanId;
+    const modes = PLAN_ENTITLEMENTS[planId]?.scanModes ?? PLAN_ENTITLEMENTS.free.scanModes;
+    const lengths = PLAN_ENTITLEMENTS[planId]?.lengths ?? PLAN_ENTITLEMENTS.free.lengths;
+    setScanMode((current) =>
+      modes.includes(current) ? current : (modes[0] ?? "single"),
+    );
+    setTotalLength((current) =>
+      lengths.includes(current) ? current : (lengths[0] ?? 5),
+    );
+  }, [session?.user?.plan]);
 
   const selectPlatform = useCallback((next: CheckerPlatform) => {
     setPlatform(next);
@@ -455,65 +481,6 @@ export default function Home() {
     );
   }
 
-  function startDiscordScan() {
-    if (scanMode === "single") {
-      const candidate = sanitizeBase(singleUsername, "discord");
-      if (!candidate) {
-        appendLog(`${nowLabel()} [WARN] Enter a Discord username to check.`);
-        return;
-      }
-    }
-    setPaused(false);
-    setRunning(true);
-    appendLog(`${nowLabel()} [SYSTEM] Discord scan started.`);
-  }
-
-  function pauseDiscordScan() {
-    if (!running) return;
-    setRunning(false);
-    setPaused(true);
-    appendLog(`${nowLabel()} [SYSTEM] Discord scan paused.`);
-  }
-
-  function resumeDiscordScan() {
-    if (!paused) return;
-    setPaused(false);
-    setRunning(true);
-    appendLog(`${nowLabel()} [SYSTEM] Discord scan resumed.`);
-  }
-
-  function stopDiscordScan() {
-    activeWorkersRef.current = 0;
-    setActiveWorkers(0);
-    setRunning(false);
-    setPaused(false);
-    appendLog(`${nowLabel()} [SYSTEM] Discord scan stopped.`);
-  }
-
-  async function testDiscordChecker() {
-    setDiscordTestStatus("Testing Discord checker...");
-    appendLog(`${nowLabel()} [SYSTEM] Discord checker test started.`);
-    try {
-      const response = await fetch("/api/checker");
-      if (!response.ok) {
-        throw new Error(`status ${response.status}`);
-      }
-      const data = (await response.json()) as {
-        status?: string;
-        supportedPlatforms?: string[];
-      };
-      const supportsDiscord = data.supportedPlatforms?.includes("discord") ?? true;
-      if (data.status !== "ready" || !supportsDiscord) {
-        throw new Error("Checker not ready");
-      }
-      setDiscordTestStatus("Checker working · Discord online");
-      appendLog(`${nowLabel()} [SYSTEM] Discord checker OK.`);
-    } catch {
-      setDiscordTestStatus("Checker failed · API unavailable");
-      appendLog(`${nowLabel()} [WARN] Discord checker test failed.`);
-    }
-  }
-
   function saveConfig() {
     appendLog(
       `${nowLabel()} [SYSTEM] Config saved: ${scanMode}, platform ${platform}, length ${totalLength}.`,
@@ -550,7 +517,7 @@ export default function Home() {
   }
 
   function loadUsernameIntoEngine(entry: FoundName | SavedName) {
-    selectPlatform(entry.platform);
+    selectPlatform("roblox");
     setSingleUsername(entry.name);
     setScanMode("single");
     setActiveView("engine");
@@ -564,6 +531,18 @@ export default function Home() {
     } catch {
       appendLog(`${nowLabel()} [WARN] Could not copy ${name} to clipboard.`);
     }
+  }
+
+  async function claimRoblox(name: string) {
+    try {
+      await navigator.clipboard.writeText(name);
+    } catch {
+      // clipboard may be unavailable; continue to open signup regardless
+    }
+    window.open("https://www.roblox.com/CreateAccount", "_blank", "noopener,noreferrer");
+    appendLog(
+      `${nowLabel()} [SYSTEM] Claiming ${name}: copied to clipboard and opened Roblox sign up.`,
+    );
   }
 
   function getFilteredFoundNames() {
@@ -607,7 +586,12 @@ export default function Home() {
 
   const statusLabel = running ? "Running" : "Idle";
   const workers = running ? activeWorkers : 0;
-  const workerCapacityLabel = `${workers}/${AI_WORKER_COUNT}`;
+  const workerCapacityLabel = `${workers}/${planWorkerCap}`;
+  const effectivePlanId = (session?.user?.plan ?? "free") as PlanId;
+  const entitlements =
+    PLAN_ENTITLEMENTS[effectivePlanId] ?? PLAN_ENTITLEMENTS.free;
+  const allowedScanModes = new Set(entitlements.scanModes);
+  const allowedLengths = new Set(entitlements.lengths);
   const availableCount = availableNames.length;
   const sortedSaved = [...saved].sort((a, b) => b.savedAt.localeCompare(a.savedAt));
   const avgResponseMs =
@@ -629,46 +613,51 @@ export default function Home() {
   };
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,#231236_0%,#090813_60%)] text-slate-100 lg:flex">
-      <PanelSidebar activeView={activeView} onNavigate={setActiveView} />
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top,#2e1065_0%,#050308_58%)] text-slate-100 lg:flex">
+      <PanelSidebar
+        activeView={activeView}
+        onNavigate={setActiveView}
+        username={
+          session?.user?.name ||
+          session?.user?.email?.split("@")[0] ||
+          session?.user?.email ||
+          null
+        }
+        planLabel={resolvePlanLabel({
+          role: session?.user?.role,
+          credits: session?.user?.credits,
+          planLabel: session?.user?.planLabel,
+          plan: session?.user?.plan,
+          isTrial: session?.user?.isTrial,
+        })}
+        onSignOut={() => void signOut({ callbackUrl: "/" })}
+      />
 
       <main className="mx-auto flex w-full max-w-[1100px] flex-1 flex-col gap-5 px-4 py-6 lg:px-7">
         <header className="flex flex-wrap items-start justify-between gap-3 pb-1">
           <div>
-            <h1 className="bg-gradient-to-r from-fuchsia-300 via-violet-200 to-rose-200 bg-clip-text text-[34px] font-semibold tracking-tight text-transparent">
+            {activeView === "overview" ? (
+              <p className="mb-1 text-xs font-semibold uppercase tracking-[0.3em] text-fuchsia-300/80">
+                LockHandle
+              </p>
+            ) : null}
+            <h1 className="bg-gradient-to-r from-[var(--brand-lavender)] via-[var(--brand-glow)] to-[var(--brand-purple-bright)] bg-clip-text text-[34px] font-semibold tracking-tight text-transparent">
               {viewTitle[activeView]}
             </h1>
             <p className="mt-1 text-sm text-violet-200/70">
               {activeView === "overview"
                 ? "Real-time overview of your LockHandle engine."
-                : "Lock rare Roblox and Discord usernames before someone else does."}
+                : "Lock rare Roblox usernames before someone else does."}
             </p>
-            {session?.user ? (
-              <p className="mt-2 text-xs text-violet-300/60">
-                Signed in as {session.user.email || session.user.name} ·{" "}
-                {session.user.role === "admin"
-                  ? "Unlimited admin credits"
-                  : `${session.user.credits.toLocaleString()} credits`}
-              </p>
-            ) : null}
           </div>
-          <div className="flex gap-2">
-            {session?.user?.role === "admin" ? (
-              <a
-                href="/admin"
-                className="rounded-xl border border-violet-700/60 px-3 py-2 text-sm font-semibold text-violet-100 hover:border-violet-500"
-              >
-                Admin
-              </a>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => void signOut({ callbackUrl: "/login" })}
-              className="rounded-xl border border-rose-700/50 px-3 py-2 text-sm font-semibold text-rose-200 hover:border-rose-500"
+          {session?.user?.role === "admin" || session?.user?.role === "owner" ? (
+            <Link
+              href="/admin"
+              className="rounded-xl border border-violet-700/60 px-3 py-2 text-sm font-semibold text-violet-100 hover:border-violet-500"
             >
-              Sign out
-            </button>
-          </div>
+              Switch to Admin Panel
+            </Link>
+          ) : null}
         </header>
 
         {activeView === "overview" ? (
@@ -689,7 +678,7 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => setActiveView("proxies")}
-                className="rounded-xl border border-rose-600/70 bg-gradient-to-r from-rose-700 to-rose-500 px-5 py-2 text-sm font-semibold text-white shadow-[0_0_16px_rgba(244,63,94,0.28)] transition hover:from-rose-600 hover:to-rose-400"
+                className="rounded-xl border border-[var(--brand-purple)]/70 bg-gradient-to-r from-[var(--brand-purple-deep)] to-[var(--brand-purple)] px-5 py-2 text-sm font-semibold text-white shadow-[0_0_16px_rgba(155,48,255,0.32)] transition hover:from-[var(--brand-violet)] hover:to-[var(--brand-purple-bright)]"
               >
                 Upload Proxies
               </button>
@@ -793,7 +782,11 @@ export default function Home() {
                 </div>
               </div>
               <p className="mt-4 text-xs text-violet-300/55">
-                {credits.toLocaleString()} credits available - unlimited checks enabled.
+                {session?.user
+                  ? session.user.role === "admin" || session.user.role === "owner"
+                    ? "Unlimited admin credits — checks enabled."
+                    : `${session.user.credits.toLocaleString()} credits available on your account.`
+                  : `${credits.toLocaleString()} credits available.`}
               </p>
             </section>
 
@@ -824,6 +817,15 @@ export default function Home() {
                         </span>
                       </div>
                       <div className="flex gap-2">
+                        {entry.platform === "roblox" ? (
+                          <button
+                            type="button"
+                            onClick={() => void claimRoblox(entry.name)}
+                            className="rounded border border-emerald-400/60 bg-emerald-500/10 px-2 py-1 text-xs font-semibold text-emerald-200 transition hover:border-emerald-300"
+                          >
+                            Claim
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           onClick={() => loadUsernameIntoEngine(entry)}
@@ -848,7 +850,7 @@ export default function Home() {
             <button
               type="button"
               onClick={() => setActiveView("engine")}
-              className="inline-flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-violet-700 to-rose-600 px-4 py-3 text-lg font-semibold text-white shadow-[0_0_20px_rgba(217,70,239,0.34)] transition hover:from-violet-600 hover:to-rose-500"
+              className="inline-flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[var(--brand-purple-deep)] to-[var(--brand-purple)] px-4 py-3 text-lg font-semibold text-white shadow-[0_0_20px_rgba(155,48,255,0.34)] transition hover:from-[var(--brand-violet)] hover:to-[var(--brand-purple-bright)]"
             >
               Open Engine Controller
             </button>
@@ -856,57 +858,6 @@ export default function Home() {
         ) : null}
 
         {activeView === "engine" ? (
-          platform === "discord" ? (
-            <DiscordEnginePanel
-              running={running}
-              paused={paused}
-              scanMode={scanMode}
-              totalLength={totalLength}
-              singleUsername={singleUsername}
-              keyword={keyword}
-              threads={maxWorkers}
-              checkedCount={checkedCount}
-              availableNames={availableNames}
-              history={history}
-              logs={logs}
-              ratePerSec={Math.max(activeWorkers, running ? 1 : 0)}
-              resultFilter={discordResultFilter}
-              onResultFilterChange={setDiscordResultFilter}
-              onSelectPlatform={selectPlatform}
-              onSetScanMode={setScanMode}
-              onSetTotalLength={setTotalLength}
-              onSetSingleUsername={setSingleUsername}
-              onSetKeyword={setKeyword}
-              onSetThreads={(value) =>
-                setMaxWorkers(Math.min(Math.max(value, 1), AI_WORKER_COUNT))
-              }
-              onStart={startDiscordScan}
-              onPause={pauseDiscordScan}
-              onResume={resumeDiscordScan}
-              onStop={stopDiscordScan}
-              onTestChecker={() => void testDiscordChecker()}
-              testStatus={discordTestStatus}
-              onCopyAvailable={() => {
-                const lines = availableNames
-                  .filter((entry) => entry.platform === "discord")
-                  .map((entry) => entry.name)
-                  .join("\n");
-                void copyUsername(lines || "");
-              }}
-              onExportAvailable={() => {
-                const lines = availableNames
-                  .filter((entry) => entry.platform === "discord")
-                  .map((entry) => entry.name);
-                const blob = new Blob([lines.join("\n")], { type: "text/plain" });
-                const url = URL.createObjectURL(blob);
-                const anchor = document.createElement("a");
-                anchor.href = url;
-                anchor.download = "lockhandle-discord-available.txt";
-                anchor.click();
-                URL.revokeObjectURL(url);
-              }}
-            />
-          ) : (
           <>
         <section className={`${panelClass} flex items-center justify-between px-4 py-3`}>
           <p className="text-sm text-violet-100/75">
@@ -967,21 +918,12 @@ export default function Home() {
               <label className="text-xs uppercase tracking-[0.2em] text-violet-300/60">
                 Target platform
               </label>
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => selectPlatform("roblox")}
-                  className={`rounded-xl border px-3 py-2 text-sm font-medium transition ${activeChoiceClass}`}
+              <div className="mt-2">
+                <div
+                  className={`rounded-xl border px-3 py-2 text-sm font-medium ${activeChoiceClass}`}
                 >
                   Roblox Username
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectPlatform("discord")}
-                  className={`rounded-xl border px-3 py-2 text-sm font-medium transition ${inactiveChoiceClass}`}
-                >
-                  Discord Username
-                </button>
+                </div>
               </div>
             </div>
 
@@ -991,23 +933,45 @@ export default function Home() {
               </label>
               <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
                 {[
-                  { id: "single", label: "Single Check" },
-                  { id: "custom", label: "Custom Word" },
-                  { id: "barcode", label: "Barcode" },
-                  { id: "rescan", label: "Rescan" },
-                ].map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    onClick={() => setScanMode(option.id as ScanMode)}
-                    className={`rounded-xl border px-3 py-2 text-sm font-medium transition ${
-                      scanMode === option.id ? activeChoiceClass : inactiveChoiceClass
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                ))}
+                  { id: "single" as const, label: "Single Check" },
+                  { id: "custom" as const, label: "Custom Word" },
+                  { id: "barcode" as const, label: "Barcode" },
+                  { id: "rescan" as const, label: "Rescan" },
+                ].map((option) => {
+                  const locked = !allowedScanModes.has(option.id);
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      disabled={locked}
+                      title={
+                        locked
+                          ? `${entitlements.label} plan does not include ${option.label}`
+                          : undefined
+                      }
+                      onClick={() => setScanMode(option.id)}
+                      className={`rounded-xl border px-3 py-2 text-sm font-medium transition ${
+                        locked
+                          ? "cursor-not-allowed border-violet-950 bg-[#0d0b16] text-violet-500/45"
+                          : scanMode === option.id
+                            ? activeChoiceClass
+                            : inactiveChoiceClass
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
               </div>
+              {session?.user?.isTrial ? (
+                <p className="mt-2 text-xs text-[var(--brand-glow)]/80">
+                  Trial active
+                  {session.user.trialEndsAt
+                    ? ` until ${new Date(session.user.trialEndsAt).toLocaleDateString()}`
+                    : ""}
+                  .
+                </p>
+              ) : null}
             </div>
 
             <div className="mt-4">
@@ -1015,25 +979,38 @@ export default function Home() {
                 Letter scans
               </label>
               <div className="mt-2 grid grid-cols-4 gap-2">
-                {LETTER_OPTIONS.map((length) => (
-                  <button
-                    key={length}
-                    type="button"
-                    onClick={() => setTotalLength(length)}
-                    className={`rounded-xl border px-3 py-2 text-sm transition ${
-                      totalLength === length ? activeChoiceClass : inactiveChoiceClass
-                    }`}
-                  >
-                    {length} Letters
-                  </button>
-                ))}
+                {LETTER_OPTIONS.map((length) => {
+                  const locked = !allowedLengths.has(length);
+                  return (
+                    <button
+                      key={length}
+                      type="button"
+                      disabled={locked}
+                      title={
+                        locked
+                          ? `${entitlements.label} plan does not include ${length}L scans`
+                          : undefined
+                      }
+                      onClick={() => setTotalLength(length)}
+                      className={`rounded-xl border px-3 py-2 text-sm transition ${
+                        locked
+                          ? "cursor-not-allowed border-violet-950 bg-[#0d0b16] text-violet-500/45"
+                          : totalLength === length
+                            ? activeChoiceClass
+                            : inactiveChoiceClass
+                      }`}
+                    >
+                      {length} Letters
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             <button
               type="button"
               onClick={toggleEngine}
-              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-700 to-rose-600 px-4 py-3 text-lg font-semibold text-white shadow-[0_0_20px_rgba(217,70,239,0.34)] transition hover:from-violet-600 hover:to-rose-500"
+              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[var(--brand-purple-deep)] to-[var(--brand-purple)] px-4 py-3 text-lg font-semibold text-white shadow-[0_0_20px_rgba(155,48,255,0.34)] transition hover:from-[var(--brand-violet)] hover:to-[var(--brand-purple-bright)]"
             >
               ▶{" "}
               {running
@@ -1166,6 +1143,15 @@ export default function Home() {
                         </span>
                       </div>
                       <div className="flex gap-2">
+                        {entry.platform === "roblox" ? (
+                          <button
+                            type="button"
+                            onClick={() => void claimRoblox(entry.name)}
+                            className="rounded border border-emerald-400/60 bg-emerald-500/10 px-2 py-1 text-xs font-semibold text-emerald-200 transition hover:border-emerald-300"
+                          >
+                            Claim
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           onClick={() => saveName(entry)}
@@ -1248,7 +1234,6 @@ export default function Home() {
           </div>
         </section>
           </>
-          )
         ) : null}
 
         {activeView === "history" ? (
@@ -1265,6 +1250,7 @@ export default function Home() {
             }}
             onPageChange={setFoundPage}
             onUse={loadUsernameIntoEngine}
+            onClaim={(entry) => void claimRoblox(entry.name)}
             onExportTxt={exportFoundTxt}
             onExportCsv={exportFoundCsv}
             onCopyAll={() => void copyAllFound()}
@@ -1305,20 +1291,230 @@ export default function Home() {
             <pre className="overflow-auto rounded-lg border border-violet-900/70 bg-[#0b0916] p-3 text-violet-200">
 {`{
   "username": "exampleName",
-  "platform": "discord"
+  "platform": "roblox"
 }`}
             </pre>
             <p className="text-violet-300/65">
               Local: http://localhost:3000/api/checker
             </p>
             <p className="text-violet-300/65">
-              Non-local access requires CHECKER_API_KEY via Bearer or X-Checker-Api-Key header.
+              Auth: signed-in session, panel password, or checker API key.
+            </p>
+            <pre className="overflow-auto rounded-lg border border-violet-900/70 bg-[#0b0916] p-3 text-violet-200">
+{`Authorization: Bearer <CHECKER_API_KEY>
+# or
+X-Checker-Api-Key: <CHECKER_API_KEY>`}
+            </pre>
+            <p className="text-violet-300/65">
+              Set <span className="text-violet-200">CHECKER_API_KEY</span> in{" "}
+              <span className="text-violet-200">.env.local</span>. Keep it secret.
+              Use HTTPS in production; never put the key in client-side code.
             </p>
           </section>
         ) : null}
 
         {activeView === "settings" ? (
           <>
+          {/* Subscription & Credits Section */}
+          <section className={`${panelClass} p-4`}>
+            <h2 className="text-lg font-semibold text-violet-100">Subscription & Credits</h2>
+            
+            {/* Current Plan */}
+            <div className="mt-4 rounded-xl border border-violet-800/50 bg-[#120e22]/80 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs uppercase tracking-[0.2em] text-violet-300/60">Current Plan</p>
+                  <p className="mt-1 text-xl font-semibold text-violet-100">
+                    {session?.user?.planLabel ?? entitlements.label}
+                  </p>
+                  <p className="mt-1 text-sm text-violet-300/70">
+                    {session?.user?.isTrial
+                      ? `Trial ends ${
+                          formatTrialEndDate(session.user.trialEndsAt) ?? "soon"
+                        } · ${entitlements.monthlyCredits.toLocaleString()} credits`
+                      : entitlements.monthlyPrice > 0
+                        ? `$${entitlements.monthlyPrice}/month · ${entitlements.monthlyCredits.toLocaleString()} credits`
+                        : `Free · ${session?.user?.credits?.toLocaleString() ?? entitlements.monthlyCredits.toLocaleString()} credits`}
+                  </p>
+                </div>
+                <Link
+                  href={
+                    session?.user?.hasUsedTrial || session?.user?.isTrial
+                      ? "/checkout?plan=Pro&billing=monthly"
+                      : "/checkout?plan=Pro&trial=1"
+                  }
+                  className="rounded-xl bg-gradient-to-r from-[var(--brand-violet)] to-[var(--brand-purple)] px-4 py-2 text-sm font-semibold text-white transition hover:from-[var(--brand-purple)] hover:to-[var(--brand-purple-bright)]"
+                >
+                  {session?.user?.isTrial
+                    ? "Upgrade"
+                    : session?.user?.hasUsedTrial
+                      ? "Subscribe"
+                      : "Start trial"}
+                </Link>
+              </div>
+            </div>
+
+            {/* Credit Balance */}
+            <div className="mt-4 rounded-xl border border-violet-800/50 bg-[#120e22]/80 p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs uppercase tracking-[0.2em] text-violet-300/60">Credit Balance</p>
+                  <p className="mt-1 text-2xl font-semibold text-violet-100">
+                    {(session?.user?.credits ?? 0).toLocaleString()}
+                  </p>
+                  <p className="mt-1 text-sm text-violet-300/70">credits remaining</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowBuyCredits(true)}
+                  className="rounded-xl border border-violet-700/60 bg-[#141024] px-4 py-2 text-sm font-semibold text-violet-100 transition hover:border-violet-500"
+                >
+                  Buy Credits
+                </button>
+              </div>
+            </div>
+
+            {/* Available Plans */}
+            <div className="mt-4">
+              <p className="text-xs uppercase tracking-[0.2em] text-violet-300/60">Available Plans</p>
+              <div className="mt-3 space-y-3">
+                <div
+                  className={`rounded-xl border p-4 ${
+                    effectivePlanId === "starter"
+                      ? "border-violet-500 bg-violet-500/10"
+                      : "border-violet-800/50 bg-[#120e22]/80"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-lg font-semibold text-violet-100">Starter</p>
+                      <p className="mt-1 text-sm text-violet-300/70">$9.99/month · 5,000 credits</p>
+                    </div>
+                    {effectivePlanId === "starter" ? (
+                      <span className="rounded-full bg-violet-500 px-2 py-0.5 text-xs font-semibold text-white">
+                        {session?.user?.isTrial ? "Trial" : "Current"}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="mt-3 space-y-1 text-xs text-violet-300/60">
+                    <p>• 2 AI workers</p>
+                    <p>• Single & barcode scan modes</p>
+                    <p>• Base support</p>
+                    <p>• Roblox checker only</p>
+                  </div>
+                  {effectivePlanId !== "starter" && !session?.user?.hasUsedTrial ? (
+                    <Link
+                      href="/checkout?plan=Starter&trial=1"
+                      className="mt-3 block w-full rounded-xl border border-violet-700/60 bg-[#141024] px-4 py-2 text-center text-sm font-semibold text-violet-100 transition hover:border-violet-500"
+                    >
+                      {`Start ${TRIAL_DAYS}-day trial`}
+                    </Link>
+                  ) : null}
+                </div>
+
+                <div
+                  className={`rounded-xl border p-4 ${
+                    effectivePlanId === "pro"
+                      ? "border-violet-500 bg-violet-500/10"
+                      : "border-violet-800/50 bg-[#120e22]/80"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-lg font-semibold text-violet-100">Pro</p>
+                      <p className="mt-1 text-sm text-violet-300/70">$49.99/month · 15,000 credits</p>
+                    </div>
+                    {effectivePlanId === "pro" ? (
+                      <span className="rounded-full bg-violet-500 px-2 py-0.5 text-xs font-semibold text-white">
+                        {session?.user?.isTrial ? "Trial" : "Current"}
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-rose-500 px-2 py-0.5 text-xs font-semibold text-white">
+                        Popular
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-3 space-y-1 text-xs text-violet-300/60">
+                    <p>• 15 AI workers</p>
+                    <p>• Single, barcode, 4L & 5L scan modes</p>
+                    <p>• Priority support</p>
+                    <p>• Roblox checker only</p>
+                  </div>
+                  {effectivePlanId !== "pro" ? (
+                    <Link
+                      href={
+                        session?.user?.hasUsedTrial
+                          ? "/checkout?plan=Pro&billing=monthly"
+                          : "/checkout?plan=Pro&trial=1"
+                      }
+                      className="mt-3 block w-full rounded-xl border border-violet-700/60 bg-[#141024] px-4 py-2 text-center text-sm font-semibold text-violet-100 transition hover:border-violet-500"
+                    >
+                      {session?.user?.hasUsedTrial ? "Upgrade to Pro" : `Start ${TRIAL_DAYS}-day trial`}
+                    </Link>
+                  ) : null}
+                </div>
+
+                <div className="rounded-xl border border-violet-800/50 bg-[#120e22]/80 p-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-lg font-semibold text-violet-100">Enterprise</p>
+                      <p className="mt-1 text-sm text-violet-300/70">$99.99/month · 200,000 credits</p>
+                    </div>
+                  </div>
+                  <div className="mt-3 space-y-1 text-xs text-violet-300/60">
+                    <p>• All AI workers</p>
+                    <p>• All scan modes</p>
+                    <p>• 24/7 support</p>
+                    <p>• Roblox & Discord checkers</p>
+                    <p>• No free trial</p>
+                    <p>• Team / reseller access — contact us</p>
+                  </div>
+                  <Link
+                    href="/checkout?plan=Enterprise&billing=monthly"
+                    className="mt-3 block w-full rounded-xl border border-violet-700/60 bg-[#141024] px-4 py-2 text-center text-sm font-semibold text-violet-100 transition hover:border-violet-500"
+                  >
+                    Upgrade to Enterprise
+                  </Link>
+                </div>
+              </div>
+            </div>
+
+            {/* Credit Packages */}
+            <div id="credit-top-up" className="mt-4 scroll-mt-6">
+              <p className="text-xs uppercase tracking-[0.2em] text-violet-300/60">Credit Top-Up</p>
+              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <Link
+                  href="/checkout?package=Starter%20Pack&billing=one-time"
+                  className="rounded-lg border border-violet-800/50 bg-[#1d1633] px-3 py-3 text-center transition hover:border-violet-700"
+                >
+                  <p className="text-sm font-semibold text-violet-100">1,000 credits</p>
+                  <p className="text-xs text-violet-300/70">$9.99</p>
+                </Link>
+                <Link
+                  href="/checkout?package=Standard%20Pack&billing=one-time"
+                  className="rounded-lg border border-violet-800/50 bg-[#1d1633] px-3 py-3 text-center transition hover:border-violet-700"
+                >
+                  <p className="text-sm font-semibold text-violet-100">5,500 credits</p>
+                  <p className="text-xs text-violet-300/70">$39.99</p>
+                </Link>
+                <Link
+                  href="/checkout?package=Pro%20Pack&billing=one-time"
+                  className="rounded-lg border border-violet-800/50 bg-[#1d1633] px-3 py-3 text-center transition hover:border-violet-700"
+                >
+                  <p className="text-sm font-semibold text-violet-100">11,500 credits</p>
+                  <p className="text-xs text-violet-300/70">$69.99</p>
+                </Link>
+                <Link
+                  href="/checkout?package=Enterprise%20Pack&billing=one-time"
+                  className="rounded-lg border border-violet-800/50 bg-[#1d1633] px-3 py-3 text-center transition hover:border-violet-700"
+                >
+                  <p className="text-sm font-semibold text-violet-100">30,000 credits</p>
+                  <p className="text-xs text-violet-300/70">$149.99</p>
+                </Link>
+              </div>
+            </div>
+          </section>
+
           <section className={`${panelClass} p-4`}>
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -1404,6 +1600,65 @@ export default function Home() {
           </>
         ) : null}
       </main>
+
+      {showBuyCredits ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          onClick={() => setShowBuyCredits(false)}
+        >
+          <div
+            className={`${panelClass} w-full max-w-lg p-5`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-semibold text-violet-100">Buy credits</h3>
+                <p className="mt-1 text-sm text-violet-300/70">
+                  Top up your balance. One-time purchase, credits never expire.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBuyCredits(false)}
+                className="rounded-lg border border-violet-800 px-2 py-1 text-sm text-violet-200 transition hover:border-violet-500"
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              {[
+                { name: "Starter Pack", credits: "1,000", price: "$9.99" },
+                { name: "Standard Pack", credits: "5,000 +500", price: "$39.99" },
+                { name: "Pro Pack", credits: "10,000 +1,500", price: "$69.99" },
+                { name: "Enterprise Pack", credits: "25,000 +5,000", price: "$149.99" },
+              ].map((pkg) => (
+                <a
+                  key={pkg.name}
+                  href={`/checkout?package=${encodeURIComponent(pkg.name)}&billing=one-time`}
+                  className="flex flex-col rounded-xl border border-violet-800/60 bg-[#141024] p-4 transition hover:border-fuchsia-500/70"
+                >
+                  <span className="text-xs uppercase tracking-[0.16em] text-violet-300/60">
+                    {pkg.name}
+                  </span>
+                  <span className="mt-2 text-lg font-semibold text-violet-100">
+                    {pkg.credits} credits
+                  </span>
+                  <span className="mt-1 text-sm text-fuchsia-200">{pkg.price}</span>
+                </a>
+              ))}
+            </div>
+
+            <a
+              href="/pricing"
+              className="mt-4 block rounded-xl border border-violet-700/60 bg-[#141024] px-4 py-2 text-center text-sm font-semibold text-violet-100 transition hover:border-violet-500"
+            >
+              See subscription plans
+            </a>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
