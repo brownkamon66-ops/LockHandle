@@ -1,6 +1,6 @@
 import type { CheckerPlatform } from "@/lib/checker";
 
-export const TRIAL_DAYS = 30;
+export const TRIAL_DAYS = 3;
 
 export type PlanId = "free" | "starter" | "pro" | "enterprise";
 export type TrialPlanId = "starter" | "pro";
