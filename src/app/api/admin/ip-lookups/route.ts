@@ -5,13 +5,16 @@ import { bootstrapDatabase } from "@/db/bootstrap";
 import { authIpEvents } from "@/db/schema";
 import { lookupIpAddress, withDisplayGeo } from "@/lib/ip";
 import { requireAdmin } from "@/lib/session";
+import { jsonNoStore } from "@/lib/http";
 
 bootstrapDatabase();
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
   const actor = await requireAdmin();
   if (!actor) {
-    return NextResponse.json({ error: "Admin access required." }, { status: 403 });
+    return jsonNoStore({ error: "Admin access required." }, { status: 403 });
   }
 
   const events = db
@@ -22,7 +25,7 @@ export async function GET() {
     .all()
     .map((event) => withDisplayGeo(event));
 
-  return NextResponse.json({ events });
+  return jsonNoStore({ events });
 }
 
 export async function POST(request: NextRequest) {

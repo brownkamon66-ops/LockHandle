@@ -7,6 +7,8 @@ import { requireAdmin } from "@/lib/session";
 
 bootstrapDatabase();
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   const actor = await requireAdmin();
   if (!actor) {

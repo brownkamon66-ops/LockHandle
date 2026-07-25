@@ -5,13 +5,16 @@ import { bootstrapDatabase } from "@/db/bootstrap";
 import { auditLogs, sessions, usageEvents, users } from "@/db/schema";
 import { writeAuditLog } from "@/lib/audit";
 import { requireAdmin } from "@/lib/session";
+import { jsonNoStore } from "@/lib/http";
 
 bootstrapDatabase();
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
   const actor = await requireAdmin();
   if (!actor) {
-    return NextResponse.json({ error: "Admin access required." }, { status: 403 });
+    return jsonNoStore({ error: "Admin access required." }, { status: 403 });
   }
 
   const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -64,7 +67,7 @@ export async function GET() {
     .limit(12)
     .all();
 
-  return NextResponse.json({
+  return jsonNoStore({
     overview: {
       totalUsers,
       activeUsers,

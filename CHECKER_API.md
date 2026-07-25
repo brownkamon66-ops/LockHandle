@@ -104,8 +104,13 @@ Copy `.env.example` to `.env.local` and update values:
 
 - `CHECKER_API_KEY` — LockHandle API auth for `/api/checker` (not a Roblox or Discord credential)
 - `PANEL_ACCESS_KEY` — optional admin panel password (cookie session uses a hash, not the raw key)
+- `ROBLOX_OPEN_CLOUD_API_KEY` — real Roblox Open Cloud key (`x-api-key` on users lookup). Create at https://create.roblox.com/dashboard/credentials
+- `DISCORD_BOT_TOKEN` — real Discord bot token from the Developer Portal (identity / future features; username availability still uses unique-username APIs)
 - `CHECKER_ALLOWED_ORIGINS`
 - `CHECKER_RATE_LIMIT_MAX`
 - `CHECKER_RATE_LIMIT_WINDOW_MS`
 - `PUBLIC_CHECKER_RATE_LIMIT_MAX` (optional; default `20`)
 - `PUBLIC_CHECKER_RATE_LIMIT_WINDOW_MS` (optional; default `60000`)
+
+Full setup guide: `PLATFORM_API_KEYS.md`  
+Admin status (configured yes/no only): `GET /api/admin/platform-keys`

@@ -14,6 +14,7 @@ import {
   PLAN_ENTITLEMENTS,
   TRIAL_DAYS,
   formatTrialEndDate,
+  resolveSessionPlanId,
   type PlanId,
 } from "@/lib/plans";
 
@@ -239,11 +240,34 @@ export default function Home() {
   const [running, setRunning] = useState(false);
   const [paused, setPaused] = useState(false);
   const { data: session } = useSession();
+  const sessionPlanId = resolveSessionPlanId({
+    role: session?.user?.role,
+    plan: session?.user?.plan,
+  });
   const planWorkerCap = Math.min(
-    Math.max(session?.user?.maxWorkers ?? 1, 1),
+    Math.max(
+      session?.user?.role === "owner" || session?.user?.role === "admin"
+        ? PLAN_ENTITLEMENTS.enterprise.maxWorkers
+        : (session?.user?.maxWorkers ??
+            PLAN_ENTITLEMENTS[sessionPlanId]?.maxWorkers ??
+            1),
+      1,
+    ),
     AI_WORKER_COUNT,
   );
-  const [maxWorkers, setMaxWorkers] = useState(planWorkerCap);
+  const [maxWorkers, setMaxWorkers] = useState(() => {
+    if (typeof window === "undefined") return planWorkerCap;
+    try {
+      const raw = localStorage.getItem("lockhandle:max-workers");
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed >= 1) {
+        return Math.min(Math.floor(parsed), planWorkerCap);
+      }
+    } catch {
+      // ignore
+    }
+    return planWorkerCap;
+  });
   const [activeView, setActiveView] = useState<PanelView>("overview");
   const [checkedCount, setCheckedCount] = useState(0);
   const [totalLatencyMs, setTotalLatencyMs] = useState(0);
@@ -289,10 +313,10 @@ export default function Home() {
     }
   });
 
-  const [activeWorkers, setActiveWorkers] = useState(0);
   const seenNamesRef = useRef(new Set<string>());
   const activeWorkersRef = useRef(0);
   const maxWorkersRef = useRef(AI_WORKER_COUNT);
+  const fillWorkerSlotsRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     maxWorkersRef.current = Math.min(Math.max(maxWorkers, 1), planWorkerCap);
@@ -303,7 +327,18 @@ export default function Home() {
   }, [planWorkerCap]);
 
   useEffect(() => {
-    const planId = (session?.user?.plan ?? "free") as PlanId;
+    try {
+      localStorage.setItem("lockhandle:max-workers", String(maxWorkers));
+    } catch {
+      // ignore
+    }
+  }, [maxWorkers]);
+
+  useEffect(() => {
+    const planId = resolveSessionPlanId({
+      role: session?.user?.role,
+      plan: session?.user?.plan,
+    });
     const modes = PLAN_ENTITLEMENTS[planId]?.scanModes ?? PLAN_ENTITLEMENTS.free.scanModes;
     const lengths = PLAN_ENTITLEMENTS[planId]?.lengths ?? PLAN_ENTITLEMENTS.free.lengths;
     setScanMode((current) =>
@@ -312,13 +347,12 @@ export default function Home() {
     setTotalLength((current) =>
       lengths.includes(current) ? current : (lengths[0] ?? 5),
     );
-  }, [session?.user?.plan]);
+  }, [session?.user?.plan, session?.user?.role]);
 
   const selectPlatform = useCallback((next: CheckerPlatform) => {
     setPlatform(next);
     seenNamesRef.current = new Set();
     activeWorkersRef.current = 0;
-    setActiveWorkers(0);
     setPaused(false);
   }, []);
 
@@ -403,16 +437,20 @@ export default function Home() {
         );
       } finally {
         activeWorkersRef.current = Math.max(0, activeWorkersRef.current - 1);
-        setActiveWorkers(activeWorkersRef.current);
+        // Keep pool topped up immediately so concurrency stays at the set amount.
+        fillWorkerSlotsRef.current?.();
       }
     },
     [alertSound, appendLog, hitAlertsEnabled, routingMode],
   );
 
   useEffect(() => {
-    if (!running) return;
+    if (!running) {
+      fillWorkerSlotsRef.current = null;
+      return;
+    }
 
-    const timer = window.setInterval(() => {
+    const fillWorkerSlots = () => {
       const openSlots = maxWorkersRef.current - activeWorkersRef.current;
       if (openSlots <= 0) return;
 
@@ -436,13 +474,17 @@ export default function Home() {
         }
 
         activeWorkersRef.current += 1;
-        setActiveWorkers(activeWorkersRef.current);
         void performSingleCheck(candidate, platform);
       }
-    }, 180);
+    };
+
+    fillWorkerSlotsRef.current = fillWorkerSlots;
+    fillWorkerSlots();
+    const timer = window.setInterval(fillWorkerSlots, 120);
 
     return () => {
       window.clearInterval(timer);
+      fillWorkerSlotsRef.current = null;
     };
   }, [
     appendLog,
@@ -467,7 +509,7 @@ export default function Home() {
 
     if (running) {
       activeWorkersRef.current = 0;
-      setActiveWorkers(0);
+      fillWorkerSlotsRef.current = null;
       setPaused(false);
     } else {
       setPaused(false);
@@ -483,7 +525,7 @@ export default function Home() {
 
   function saveConfig() {
     appendLog(
-      `${nowLabel()} [SYSTEM] Config saved: ${scanMode}, platform ${platform}, length ${totalLength}.`,
+      `${nowLabel()} [SYSTEM] Config saved: ${scanMode}, platform ${platform}, length ${totalLength}, ${maxWorkers} workers.`,
     );
   }
 
@@ -585,9 +627,13 @@ export default function Home() {
   }
 
   const statusLabel = running ? "Running" : "Idle";
-  const workers = running ? activeWorkers : 0;
-  const workerCapacityLabel = `${workers}/${planWorkerCap}`;
-  const effectivePlanId = (session?.user?.plan ?? "free") as PlanId;
+  // Show the configured worker count while running (not the in-flight count),
+  // so the UI stays at e.g. 5/5 instead of bouncing 2→5→3→5.
+  const workerCapacityLabel = `${running ? maxWorkers : 0}/${maxWorkers}`;
+  const effectivePlanId = resolveSessionPlanId({
+    role: session?.user?.role,
+    plan: session?.user?.plan,
+  });
   const entitlements =
     PLAN_ENTITLEMENTS[effectivePlanId] ?? PLAN_ENTITLEMENTS.free;
   const allowedScanModes = new Set(entitlements.scanModes);
@@ -1090,6 +1136,42 @@ export default function Home() {
                 onChange={(event) => setTotalLength(Number(event.target.value))}
                 className="mt-2 h-2 w-full accent-fuchsia-500"
               />
+            </div>
+
+            <div className="mt-4">
+              <div className="flex items-center justify-between gap-3">
+                <label className="text-xs uppercase tracking-[0.2em] text-violet-300/60">
+                  AI workers
+                </label>
+                <span className="font-mono text-sm font-semibold text-violet-100">
+                  {maxWorkers}/{planWorkerCap}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-violet-300/55">
+                Concurrent checkers for your plan (max {planWorkerCap} on{" "}
+                {session?.user?.planLabel ?? entitlements.label}).
+              </p>
+              <input
+                type="range"
+                min={1}
+                max={Math.max(planWorkerCap, 1)}
+                value={Math.min(maxWorkers, planWorkerCap)}
+                disabled={planWorkerCap <= 1}
+                onChange={(event) =>
+                  setMaxWorkers(
+                    Math.min(
+                      Math.max(Number(event.target.value) || 1, 1),
+                      planWorkerCap,
+                    ),
+                  )
+                }
+                className="mt-2 h-2 w-full accent-fuchsia-500 disabled:opacity-50"
+              />
+              {planWorkerCap <= 1 ? (
+                <p className="mt-1 text-xs text-violet-400/70">
+                  Free plan is limited to 1 worker. Upgrade for more.
+                </p>
+              ) : null}
             </div>
 
             <button

@@ -4,13 +4,16 @@ import { db } from "@/db";
 import { bootstrapDatabase } from "@/db/bootstrap";
 import { sessions, usageEvents, users } from "@/db/schema";
 import { requireAdmin } from "@/lib/session";
+import { jsonNoStore } from "@/lib/http";
 
 bootstrapDatabase();
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
   const actor = await requireAdmin();
   if (!actor) {
-    return NextResponse.json({ error: "Admin access required." }, { status: 403 });
+    return jsonNoStore({ error: "Admin access required." }, { status: 403 });
   }
 
   const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000);
@@ -60,7 +63,7 @@ export async function GET() {
     .limit(150)
     .all();
 
-  return NextResponse.json({
+  return jsonNoStore({
     liveUsers,
     openSessions,
     recentUsage,

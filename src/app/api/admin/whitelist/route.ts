@@ -8,6 +8,8 @@ import { writeAuditLog } from "@/lib/audit";
 
 bootstrapDatabase();
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   const actor = await requireAdmin();
   if (!actor || actor.role !== "owner") {

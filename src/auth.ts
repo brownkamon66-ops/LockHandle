@@ -195,6 +195,18 @@ export const authOptions: NextAuthConfig = {
 
       const effective = getEffectivePlan(dbUser);
 
+      // Keep DB plan aligned so "Switch to Normal Panel" always unlocks full features.
+      if (
+        (dbUser.role === "owner" || dbUser.role === "admin") &&
+        dbUser.plan !== "enterprise"
+      ) {
+        db.update(users)
+          .set({ plan: "enterprise" })
+          .where(eq(users.id, dbUser.id))
+          .run();
+        dbUser.plan = "enterprise";
+      }
+
       token.role = dbUser.role;
       token.status = dbUser.status;
       token.credits = dbUser.credits;

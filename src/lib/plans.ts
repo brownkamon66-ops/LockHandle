@@ -224,3 +224,12 @@ export function resolvePlanLabel(input: {
 export function planAllowsPlatform(plan: PlanId, platform: CheckerPlatform) {
   return PLAN_ENTITLEMENTS[plan].platforms.includes(platform);
 }
+
+/** Owner/admin always get full Enterprise features in the normal panel. */
+export function resolveSessionPlanId(input: {
+  role?: string | null;
+  plan?: string | null;
+}): PlanId {
+  if (input.role === "owner" || input.role === "admin") return "enterprise";
+  return normalizePlanId(input.plan);
+}

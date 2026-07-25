@@ -1,4 +1,10 @@
-/** Cookie-less Roblox username availability via public website APIs. */
+/**
+ * Roblox username availability.
+ * - Primary: auth.roblox.com signup validate (claimability)
+ * - Fallback: users.roblox.com lookup (uses ROBLOX_OPEN_CLOUD_API_KEY as x-api-key when set)
+ */
+
+import { getRobloxOpenCloudApiKey } from "@/lib/platform-keys";
 
 const USERS_BY_USERNAME_URL = "https://users.roblox.com/v1/usernames/users";
 const USERNAME_VALIDATE_URL = "https://auth.roblox.com/v1/usernames/validate";
@@ -169,12 +175,18 @@ async function validateViaAuthApi(username: string): Promise<"available" | "take
  * Empty data means no matching account (treat as available).
  */
 async function lookupViaUsersApi(username: string): Promise<"available" | "taken"> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  const openCloudKey = getRobloxOpenCloudApiKey();
+  if (openCloudKey) {
+    headers["x-api-key"] = openCloudKey;
+  }
+
   const response = await fetchRobloxWith429Retry(USERS_BY_USERNAME_URL, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
+    headers,
     body: JSON.stringify({
       usernames: [username],
       excludeBannedUsers: false,

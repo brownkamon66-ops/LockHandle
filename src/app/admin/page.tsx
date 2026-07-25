@@ -350,8 +350,19 @@ export default function AdminDashboardPage() {
   const [userRole, setUserRole] = useState<"user" | "admin" | "owner">("user");
   const [ownerOnlyAccessDenied, setOwnerOnlyAccessDenied] = useState(false);
 
+  const fetchAdmin = useCallback((input: RequestInfo | URL, init?: RequestInit) => {
+    return fetch(input, {
+      ...init,
+      cache: "no-store",
+      headers: {
+        ...(init?.headers ?? {}),
+        "Cache-Control": "no-cache",
+      },
+    });
+  }, []);
+
   const loadOverview = useCallback(async () => {
-    const response = await fetch("/api/admin");
+    const response = await fetchAdmin("/api/admin");
     if (!response.ok) throw new Error("Failed to load overview");
     const data = (await response.json()) as {
       overview: OverviewData;
@@ -359,10 +370,10 @@ export default function AdminDashboardPage() {
     };
     setOverview(data.overview);
     setAudit(data.recentAudit);
-  }, []);
+  }, [fetchAdmin]);
 
   const loadUsers = useCallback(async (search = "") => {
-    const response = await fetch("/api/admin", {
+    const response = await fetchAdmin("/api/admin", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ query: search, limit: 150 }),
@@ -370,10 +381,10 @@ export default function AdminDashboardPage() {
     if (!response.ok) throw new Error("Failed to load users");
     const data = (await response.json()) as { users: UserRow[] };
     setUsers(data.users);
-  }, []);
+  }, [fetchAdmin]);
 
   const loadSessions = useCallback(async () => {
-    const response = await fetch("/api/admin/sessions");
+    const response = await fetchAdmin("/api/admin/sessions");
     if (!response.ok) throw new Error("Failed to load sessions");
     const data = (await response.json()) as {
       liveUsers: UserRow[];
@@ -383,54 +394,57 @@ export default function AdminDashboardPage() {
     setLiveUsers(data.liveUsers);
     setOpenSessions(data.openSessions);
     setRecentUsage(data.recentUsage);
-  }, []);
+  }, [fetchAdmin]);
 
   const loadAudit = useCallback(async () => {
-    const response = await fetch("/api/admin/audit");
+    const response = await fetchAdmin("/api/admin/audit");
     if (!response.ok) throw new Error("Failed to load audit log");
     const data = (await response.json()) as { logs: AuditRow[] };
     setAudit(data.logs);
-  }, []);
+  }, [fetchAdmin]);
 
   const loadWhitelist = useCallback(async () => {
-    const response = await fetch("/api/admin/whitelist");
+    const response = await fetchAdmin("/api/admin/whitelist");
     if (!response.ok) throw new Error("Failed to load whitelist");
     const data = (await response.json()) as { whitelist: WhitelistEntry[] };
     setWhitelist(data.whitelist);
-  }, []);
+  }, [fetchAdmin]);
 
   const loadSignIns = useCallback(async () => {
-    const response = await fetch("/api/admin/signins");
+    const response = await fetchAdmin("/api/admin/signins");
     if (!response.ok) throw new Error("Failed to load sign-ins");
     const data = (await response.json()) as { signIns: SignInEntry[] };
     setSignIns(data.signIns);
-  }, []);
+  }, [fetchAdmin]);
 
   const loadIpEvents = useCallback(async () => {
-    const response = await fetch("/api/admin/ip-lookups");
+    const response = await fetchAdmin("/api/admin/ip-lookups");
     if (!response.ok) throw new Error("Failed to load IP lookups");
     const data = (await response.json()) as { events: IpEvent[] };
     setIpEvents(data.events);
-  }, []);
+  }, [fetchAdmin]);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadAll() {
+  const refreshAll = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      if (!silent) {
+        setLoading(true);
+        setError("");
+      }
       try {
         const [overviewRes, usersRes, sessionsRes, auditRes, whitelistRes, signInsRes, ipRes] =
           await Promise.all([
-            fetch("/api/admin"),
-            fetch("/api/admin", {
+            fetchAdmin("/api/admin"),
+            fetchAdmin("/api/admin", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ query: "", limit: 150 }),
+              body: JSON.stringify({ query, limit: 150 }),
             }),
-            fetch("/api/admin/sessions"),
-            fetch("/api/admin/audit"),
-            fetch("/api/admin/whitelist"),
-            fetch("/api/admin/signins"),
-            fetch("/api/admin/ip-lookups"),
+            fetchAdmin("/api/admin/sessions"),
+            fetchAdmin("/api/admin/audit"),
+            fetchAdmin("/api/admin/whitelist"),
+            fetchAdmin("/api/admin/signins"),
+            fetchAdmin("/api/admin/ip-lookups"),
           ]);
 
         if (!overviewRes.ok || !usersRes.ok || !sessionsRes.ok || !auditRes.ok) {
@@ -449,7 +463,6 @@ export default function AdminDashboardPage() {
         };
         const auditData = (await auditRes.json()) as { logs: AuditRow[] };
 
-        // Try to load whitelist and sign-ins (may fail if not owner)
         let whitelistData: { whitelist: WhitelistEntry[] } | null = null;
         let signInsData: { signIns: SignInEntry[] } | null = null;
         let ownerDenied = false;
@@ -471,7 +484,6 @@ export default function AdminDashboardPage() {
           ipData = await ipRes.json();
         }
 
-        if (cancelled) return;
         setOverview(overviewData.overview);
         setUsers(usersData.users);
         setLiveUsers(sessionsData.liveUsers);
@@ -483,55 +495,66 @@ export default function AdminDashboardPage() {
         if (ipData) setIpEvents(ipData.events);
         setOwnerOnlyAccessDenied(ownerDenied);
 
-      if (session?.user?.role) {
-        setUserRole(session.user.role as "user" | "admin" | "owner");
-      } else {
-        const currentUser = usersData.users.find((u) => u.email === "brownkamon66@gmail.com");
-        if (currentUser) setUserRole(currentUser.role);
-      }
-        
-        setError("");
+        if (session?.user?.role) {
+          setUserRole(session.user.role as "user" | "admin" | "owner");
+        } else if (session?.user?.email) {
+          const currentUser = usersData.users.find(
+            (u) => u.email === session.user?.email,
+          );
+          if (currentUser) setUserRole(currentUser.role);
+        }
+
+        if (!silent) setError("");
       } catch (err) {
-        if (!cancelled) {
+        if (!silent) {
           setError(err instanceof Error ? err.message : "Failed to load admin data");
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!silent) setLoading(false);
+      }
+    },
+    [fetchAdmin, query, session?.user?.email, session?.user?.role],
+  );
+
+  const refresh = useCallback(async () => {
+    await refreshAll({ silent: false });
+  }, [refreshAll]);
+
+  // Full load on mount / session change, and whenever the browser tab becomes visible again.
+  useEffect(() => {
+    void refreshAll({ silent: false });
+  }, [session?.user?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- full reload on identity change only
+
+  useEffect(() => {
+    function onVisible() {
+      if (document.visibilityState === "visible") {
+        void refreshAll({ silent: true });
       }
     }
-
-    void loadAll();
+    function onFocus() {
+      void refreshAll({ silent: true });
+    }
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
     return () => {
-      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
     };
-  }, [session]);
+  }, [refreshAll]);
+
+  // Constant live updates across the whole admin dashboard.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void refreshAll({ silent: true });
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [refreshAll]);
 
   useEffect(() => {
     if (session?.user?.role) {
       setUserRole(session.user.role as "user" | "admin" | "owner");
     }
   }, [session]);
-
-  useEffect(() => {
-    if (view !== "iplookup") return;
-    void loadIpEvents();
-    const timer = window.setInterval(() => {
-      void loadIpEvents();
-    }, 4000);
-    return () => window.clearInterval(timer);
-  }, [view, loadIpEvents]);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      await Promise.all([loadOverview(), loadUsers(query), loadSessions(), loadAudit()]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load admin data");
-    } finally {
-      setLoading(false);
-    }
-  }, [loadAudit, loadOverview, loadSessions, loadUsers, query]);
 
   async function updateUser(
     userId: string,
@@ -546,8 +569,7 @@ export default function AdminDashboardPage() {
       setError("Could not update user.");
       return;
     }
-    await loadUsers(query);
-    await loadOverview();
+    await refreshAll({ silent: true });
   }
 
   async function deleteUser(user: UserRow) {
@@ -568,7 +590,7 @@ export default function AdminDashboardPage() {
     }
 
     setError("");
-    await Promise.all([loadUsers(query), loadOverview(), loadSessions()]);
+    await refreshAll({ silent: true });
   }
 
   async function onSearch(event: FormEvent) {
